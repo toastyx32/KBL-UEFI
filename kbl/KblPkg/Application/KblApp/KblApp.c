@@ -405,6 +405,68 @@ KblRenderMessage (
 
 STATIC
 VOID
+KblLogSlotImages (
+  IN KBL_APP  *App
+  )
+{
+  UINTN                  Index;
+  KBL_SLOT               *Slot;
+  CHAR16                 Path[KBL_SLOT_NAME_MAX + 32];
+  VOID                   *Data;
+  UINTN                  Size;
+  EFI_STATUS             Status;
+  KBL_BOOT_IMAGE         Boot;
+  KBL_VENDOR_BOOT_IMAGE  Vendor;
+
+  for (Index = 0; Index < App->Store.SlotCount; Index++) {
+    Slot = &App->Store.Slots[Index];
+    Print (
+      L"KBL: slot %s (OS %d, DATA %d)\n",
+      Slot->Name,
+      Slot->HasOs,
+      Slot->HasData
+      );
+    if (!Slot->HasOs) {
+      continue;
+    }
+
+    UnicodeSPrint (Path, sizeof (Path), L"OS\\%s\\boot.img", Slot->Name);
+    Status = KblStoreReadFile (&App->Store, Path, KBL_BOOT_PAGE_SIZE, &Data, &Size);
+    if (!EFI_ERROR (Status)) {
+      ZeroMem (&Boot, sizeof (Boot));
+      Status = KblBootImageParseHeader (Data, Size, &Boot);
+      if (!EFI_ERROR (Status)) {
+        Print (
+          L"KBL:   boot.img v%u kernel=%u ramdisk=%u\n",
+          Boot.HeaderVersion,
+          Boot.KernelSize,
+          Boot.RamdiskSize
+          );
+      }
+      FreePool (Data);
+    }
+
+    UnicodeSPrint (Path, sizeof (Path), L"OS\\%s\\vendor_boot.img", Slot->Name);
+    Status = KblStoreReadFile (&App->Store, Path, 4 * 1024 * 1024, &Data, &Size);
+    if (!EFI_ERROR (Status)) {
+      ZeroMem (&Vendor, sizeof (Vendor));
+      Status = KblVendorBootParse (Data, Size, &Vendor);
+      if (!EFI_ERROR (Status)) {
+        Print (
+          L"KBL:   vendor_boot v%u ramdisk=%u dtb=%u fragments=%u\n",
+          Vendor.HeaderVersion,
+          Vendor.VendorRamdiskSize,
+          Vendor.DtbSize,
+          Vendor.FragmentCount
+          );
+      }
+      FreePool (Data);
+    }
+  }
+}
+
+STATIC
+VOID
 KblPrepareHandoff (
   IN KBL_APP  *App,
   IN KBL_SLOT *Slot
@@ -550,6 +612,8 @@ KblAppEntry (
   if (EFI_ERROR (KblStoreFind (&App->Store))) {
     ZeroMem (&App->Store, sizeof (App->Store));
   }
+
+  KblLogSlotImages (App);
 
   App->Screen         = KBL_SCREEN_MENU;
   App->Selected       = 0;
