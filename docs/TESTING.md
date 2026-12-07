@@ -91,6 +91,30 @@ The harness drives the menu over QMP (`send-key`), verifies serial markers
 (`KBL: confirm`, `KBL: boot requested`, `KBL: cancel`) and writes
 `docs/screenshots/<arch>/01-menu.png ... 06-back-to-menu.png`.
 
+## Kernel handoff tests
+
+Probe kernel (checks the entry state: EL1, MMU off, DAIF masked, x0 = DTB):
+
+```bash
+tests/qemu/handoff.sh
+```
+
+Real kernel (Alpine aarch64). `vmlinuz-virt` is an EFI zboot wrapper, so extract
+the arm64 Image first (the zimg payload is gzip):
+
+```bash
+KERNEL=.../Image INITRAMFS=.../initramfs-virt MARKER="Linux version" \
+  CMDLINE="console=ttyAMA0 earlycon=pl011,0x09000000" tests/qemu/handoff.sh
+```
+
+Verified 2026-12-08 with Alpine `7.3.7-1-virt`: KBL loads it, jumps at EL1 with
+the MMU/caches off, and the kernel reaches `Run /init as init process`
+(userspace init). Note: QEMU's dumped virt DTB advertises `pl061`/`pl031`
+primecells that abort on probe in this QEMU configuration; disabling those two
+nodes with `dtc` is a test-only workaround for the userspace test, unrelated to
+KBL. The A52s stock kernel was also entered successfully but stays silent on
+QEMU virt, as expected for a platform-specific Samsung kernel.
+
 ## Golden images
 
 `tests/images/` will contain small synthetic stores (a few MiB) built by `kblctl`:

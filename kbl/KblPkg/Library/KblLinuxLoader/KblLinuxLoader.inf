@@ -15,11 +15,23 @@
 [Sources]
   KblLinuxLoader.c
 
+[Sources.AARCH64]
+  KblJump.S
+
+[Sources.X64]
+  KblJumpStub.c
+
 [Packages]
   MdePkg/MdePkg.dec
   KblPkg/KblPkg.dec
+
+[Guids]
+  gFdtTableGuid
 
 [LibraryClasses]
   BaseLib
   BaseMemoryLib
   DebugLib
+  FdtLib
+  UefiBootServicesTableLib
+  UefiLib

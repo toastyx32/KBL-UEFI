@@ -66,6 +66,21 @@ KblUiTextWidth (
   IN UINTN         Scale
   );
 
+/**
+  Draw text with word wrapping at MaxWidth. Returns the Y coordinate just
+  below the last line. Long words are broken character by character.
+**/
+UINTN
+KblUiDrawTextWrapped (
+  IN OUT KBL_UI       *Ui,
+  IN     UINTN        X,
+  IN     UINTN        Y,
+  IN     UINTN        MaxWidth,
+  IN     UINTN        Scale,
+  IN     CONST CHAR16 *Text,
+  IN     UINT32       Rgb
+  );
+
 VOID
 KblUiPresent (
   IN OUT KBL_UI  *Ui

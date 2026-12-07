@@ -19,6 +19,7 @@
 
 [LibraryClasses]
   !include MdePkg/MdeLibs.dsc.inc
+  FdtLib|MdePkg/Library/BaseFdtLib/BaseFdtLib.inf
   BaseLib|MdePkg/Library/BaseLib/BaseLib.inf
   BaseMemoryLib|MdePkg/Library/BaseMemoryLib/BaseMemoryLib.inf
   DebugLib|MdePkg/Library/BaseDebugLibNull/BaseDebugLibNull.inf

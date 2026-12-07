@@ -154,19 +154,12 @@ def main() -> int:
         time.sleep(1)
         screenshot(qmp, out / "04-confirm-boot-selected.png")
 
-        send(qmp, "ret")
-        wait_marker(serial, "KBL: boot requested", 10)
+        send(qmp, "up")  # back to Cancel - never arm a real handoff here
         time.sleep(1)
-        screenshot(qmp, out / "05-boot-message.png")
-
-        send(qmp, "ret")  # dismiss message
-        time.sleep(1)
-        screenshot(qmp, out / "06-back-to-menu.png")
-
-        send(qmp, "ret")  # confirm again, Cancel is the default
-        wait_marker(serial, "KBL: confirm", 10)
         send(qmp, "ret")
         wait_marker(serial, "KBL: cancel", 10)
+        time.sleep(1)
+        screenshot(qmp, out / "05-back-to-menu.png")
 
         qmp.cmd("quit")
     finally:

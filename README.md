@@ -5,10 +5,11 @@
 on the existing `userdata` partition, and never repartitions the device.
 
 > Status: **M2 scaffold**. `KblApp` builds for AArch64/X64, boots in QEMU (AArch64 + AAVMF under
-> TCG, x86_64 + OVMF under KVM), parses boot/vendor_boot v3/v4, renders a Limine-style menu
-> (VOL UP/DN + POWER, confirmation dialog) and validates the arm64 kernel handoff at EL1. The
-> actual jump and the recovery integration are not implemented yet. See
-> [`docs/PLAN.md`](docs/PLAN.md) and [`docs/HYPERVISOR-QHEE.md`](docs/HYPERVISOR-QHEE.md).
+> TCG, x86_64 + OVMF under KVM), parses boot/vendor_boot v3/v4, renders a rEFInd-flavoured menu
+> (VOL UP/DN + POWER, confirmation dialog), and performs a real arm64 Linux handoff at EL1.
+> Verified in QEMU with a probe kernel and with Alpine Linux reaching userspace init. Recovery
+> integration is not implemented yet. See [`docs/PLAN.md`](docs/PLAN.md) and
+> [`docs/HYPERVISOR-QHEE.md`](docs/HYPERVISOR-QHEE.md).
 
 ## The idea
 

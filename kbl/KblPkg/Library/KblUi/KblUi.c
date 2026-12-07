@@ -89,12 +89,12 @@ KblUiInit (
   Ui->Gop    = Gop;
   Ui->Width  = Gop->Mode->Info->HorizontalResolution;
   Ui->Height = Gop->Mode->Info->VerticalResolution;
-  Ui->Scale  = Ui->Width / 360;
+  Ui->Scale  = MIN (Ui->Width / 270, Ui->Height / 200);
   if (Ui->Scale < 2) {
     Ui->Scale = 2;
   }
-  if (Ui->Scale > 4) {
-    Ui->Scale = 4;
+  if (Ui->Scale > 5) {
+    Ui->Scale = 5;
   }
 
   Ui->BackBuffer = AllocatePool (Ui->Width * Ui->Height * sizeof (UINT32));
@@ -210,6 +210,81 @@ KblUiTextWidth (
     return 0;
   }
   return StrLen (Text) * 8 * Scale;
+}
+
+UINTN
+KblUiDrawTextWrapped (
+  IN OUT KBL_UI       *Ui,
+  IN     UINTN        X,
+  IN     UINTN        Y,
+  IN     UINTN        MaxWidth,
+  IN     UINTN        Scale,
+  IN     CONST CHAR16 *Text,
+  IN     UINT32       Rgb
+  )
+{
+  UINTN        LineY;
+  UINTN        CursorX;
+  UINTN        WordWidth;
+  UINTN        CharWidth;
+  CONST CHAR16 *Word;
+  CHAR16       Buffer[128];
+  UINTN        Length;
+  UINTN        Index;
+
+  if (Ui == NULL || Text == NULL || Scale == 0 || MaxWidth == 0) {
+    return Y;
+  }
+
+  LineY   = Y;
+  CursorX = X;
+  CharWidth = 8 * Scale;
+
+  while (*Text != L'\0') {
+    while (*Text == L' ') {
+      Text++;
+    }
+    if (*Text == L'\0') {
+      break;
+    }
+
+    Word = Text;
+    while (*Text != L'\0' && *Text != L' ') {
+      Text++;
+    }
+    Length = (UINTN)(Text - Word);
+    if (Length > ARRAY_SIZE (Buffer) - 1) {
+      Length = ARRAY_SIZE (Buffer) - 1;
+    }
+    CopyMem (Buffer, Word, Length * sizeof (CHAR16));
+    Buffer[Length] = L'\0';
+    WordWidth = KblUiTextWidth (Buffer, Scale);
+
+    if (CursorX != X && (CursorX + WordWidth > X + MaxWidth)) {
+      CursorX = X;
+      LineY  += 10 * Scale;
+    }
+
+    if (WordWidth <= MaxWidth) {
+      KblUiDrawText (Ui, CursorX, LineY, Scale, Buffer, Rgb);
+      CursorX += WordWidth + CharWidth;
+    } else {
+      // Break an over-long word character by character.
+      for (Index = 0; Index < Length; Index++) {
+        if (CursorX + CharWidth > X + MaxWidth) {
+          CursorX = X;
+          LineY  += 10 * Scale;
+        }
+        Buffer[0] = Word[Index];
+        Buffer[1] = L'\0';
+        KblUiDrawText (Ui, CursorX, LineY, Scale, Buffer, Rgb);
+        CursorX += CharWidth;
+      }
+      CursorX += CharWidth;
+    }
+  }
+
+  return LineY + 10 * Scale;
 }
 
 VOID

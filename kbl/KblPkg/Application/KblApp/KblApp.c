@@ -24,15 +24,16 @@
 #include <Library/KblInput.h>
 #include <Library/KblLinuxLoader.h>
 
-#define KBL_BG          KBL_COLOR_RGB (0x0B, 0x0D, 0x12)
-#define KBL_PANEL       KBL_COLOR_RGB (0x15, 0x1A, 0x23)
-#define KBL_BORDER      KBL_COLOR_RGB (0x26, 0x2E, 0x3D)
-#define KBL_TEXT        KBL_COLOR_RGB (0xE7, 0xEA, 0xF0)
-#define KBL_MUTED       KBL_COLOR_RGB (0x8A, 0x93, 0xA6)
-#define KBL_ACCENT      KBL_COLOR_RGB (0x3B, 0x82, 0xF6)
-#define KBL_ACCENT_DARK KBL_COLOR_RGB (0x0B, 0x0D, 0x12)
-#define KBL_GOOD        KBL_COLOR_RGB (0x34, 0xD3, 0x99)
-#define KBL_WARN        KBL_COLOR_RGB (0xF5, 0x9E, 0x0B)
+// Dimmed black/green palette.
+#define KBL_BG           0x000000
+#define KBL_PANEL        0x06120A
+#define KBL_BORDER       0x123A20
+#define KBL_TEXT         0xD8E6DC
+#define KBL_MUTED        0x3C7A52
+#define KBL_ACCENT       0x7CFF9B
+#define KBL_ACCENT_DARK  0x001008
+#define KBL_GOOD         0x4FD37C
+#define KBL_WARN         0xC9A227
 
 typedef enum {
   KBL_SCREEN_MENU = 0,
@@ -43,11 +44,12 @@ typedef enum {
 typedef struct {
   KBL_UI                 Ui;
   KBL_STORE              Store;
+  EFI_HANDLE             ImageHandle;
   KBL_SCREEN             Screen;
   UINTN                  Selected;
   UINTN                  Top;
   UINTN                  ConfirmChoice;   // 0 = Boot, 1 = Cancel
-  CHAR16                 Message[160];
+  CHAR16                 Message[192];
   BOOLEAN                HasBoot;
   KBL_BOOT_IMAGE         Boot;
   BOOLEAN                HasVendor;
@@ -84,6 +86,26 @@ KblSizeString (
 }
 
 STATIC
+CONST CHAR16 *
+KblSlotStatus (
+  IN KBL_SLOT  *Slot,
+  OUT CHAR16   *Buffer,
+  IN  UINTN    BufferSize
+  )
+{
+  if (Slot->HasOs && Slot->HasData) {
+    UnicodeSPrint (Buffer, BufferSize, L"OS + DATA");
+  } else if (Slot->HasOs) {
+    UnicodeSPrint (Buffer, BufferSize, L"OS ONLY");
+  } else if (Slot->HasData) {
+    UnicodeSPrint (Buffer, BufferSize, L"DATA ONLY");
+  } else {
+    UnicodeSPrint (Buffer, BufferSize, L"EMPTY");
+  }
+  return Buffer;
+}
+
+STATIC
 VOID
 KblDrawButton (
   IN KBL_UI       *Ui,
@@ -105,6 +127,8 @@ KblDrawButton (
   if (!Selected) {
     KblUiFillRect (Ui, X, Y, Width, Scale, KBL_BORDER);
     KblUiFillRect (Ui, X, Y + Height - Scale, Width, Scale, KBL_BORDER);
+    KblUiFillRect (Ui, X, Y, Scale, Height, KBL_BORDER);
+    KblUiFillRect (Ui, X + Width - Scale, Y, Scale, Height, KBL_BORDER);
   }
   KblUiDrawText (
     Ui,
@@ -118,6 +142,33 @@ KblDrawButton (
 
 STATIC
 VOID
+KblDrawHeader (
+  IN KBL_APP  *App
+  )
+{
+  KBL_UI  *Ui;
+  UINTN   Scale;
+  UINTN   Margin;
+
+  Ui     = &App->Ui;
+  Scale  = Ui->Scale;
+  Margin = 6 * Scale;
+
+  KblUiFillRect (Ui, Margin, Margin, 3 * Scale, 10 * Scale, KBL_ACCENT);
+  KblUiDrawText (Ui, Margin + 7 * Scale, Margin - Scale, 2 * Scale, L"KBL-UEFI", KBL_TEXT);
+  KblUiDrawText (
+    Ui,
+    Margin + 7 * Scale,
+    Margin + 17 * Scale,
+    Scale,
+    L"KernelBootloader-UEFI / a52sxq",
+    KBL_MUTED
+    );
+  KblUiFillRect (Ui, Margin, Margin + 29 * Scale, Ui->Width - 2 * Margin, Scale, KBL_BORDER);
+}
+
+STATIC
+VOID
 KblRenderMenu (
   IN KBL_APP  *App
   )
@@ -125,47 +176,39 @@ KblRenderMenu (
   KBL_UI    *Ui;
   UINTN     Scale;
   UINTN     Margin;
-  UINTN     Top;
+  UINTN     ListTop;
   UINTN     ItemHeight;
   UINTN     Gap;
   UINTN     FooterHeight;
   UINTN     ListWidth;
   UINTN     ListX;
+  UINTN     Available;
   UINTN     Visible;
   UINTN     Count;
   UINTN     Index;
   UINTN     Y;
-  UINTN     TextWidth;
-  CHAR16    Text[64];
+  UINTN     TitleScale;
   CHAR16    Status[32];
   KBL_SLOT  *Slot;
 
   Ui           = &App->Ui;
   Scale        = Ui->Scale;
-  Margin       = 8 * Scale;
-  Top          = 46 * Scale;
-  ItemHeight   = 11 * Scale;
-  Gap          = 2 * Scale;
-  FooterHeight = 16 * Scale;
-  ListWidth    = MIN (Ui->Width - 2 * Margin, 240 * Scale);
+  Margin       = 6 * Scale;
+  ListTop      = 40 * Scale;
+  ItemHeight   = 26 * Scale;
+  Gap          = 3 * Scale;
+  FooterHeight = 14 * Scale;
+  ListWidth    = MIN (Ui->Width - 2 * Margin, 260 * Scale);
   ListX        = (Ui->Width - ListWidth) / 2;
   Count        = App->Store.SlotCount;
-  Visible      = (Ui->Height - Top - FooterHeight - Margin) / (ItemHeight + Gap);
+  Available    = Ui->Height - ListTop - FooterHeight - Margin;
+  Visible      = Available / (ItemHeight + Gap);
+  if (Visible == 0) {
+    Visible = 1;
+  }
 
   KblUiClear (Ui, KBL_BG);
-
-  // Header
-  KblUiFillRect (Ui, Margin, Margin, 4 * Scale, 10 * Scale, KBL_ACCENT);
-  KblUiDrawText (Ui, Margin + 8 * Scale, Margin - Scale, 2 * Scale, L"KBL-UEFI", KBL_TEXT);
-  KblUiDrawText (
-    Ui,
-    Margin + 8 * Scale,
-    Margin + 18 * Scale,
-    Scale,
-    L"KernelBootloader-UEFI  /  a52sxq  /  EL1",
-    KBL_MUTED
-    );
-  KblUiFillRect (Ui, Margin, Margin + 30 * Scale, Ui->Width - 2 * Margin, Scale, KBL_BORDER);
+  KblDrawHeader (App);
 
   if (Count == 0) {
     KblUiDrawText (
@@ -176,7 +219,7 @@ KblRenderMenu (
       L"No slots in the KBL Store",
       KBL_WARN
       );
-  } else if (Visible != 0) {
+  } else {
     if (App->Selected < App->Top) {
       App->Top = App->Selected;
     }
@@ -184,65 +227,56 @@ KblRenderMenu (
       App->Top = App->Selected - Visible + 1;
     }
 
+    // Centre short lists vertically; scroll long ones.
+    Y = ListTop;
+    if (Count <= Visible) {
+      Y += (Available - Count * (ItemHeight + Gap)) / 2;
+    }
+
     for (Index = App->Top; Index < MIN (Count, App->Top + Visible); Index++) {
       BOOLEAN  IsSelected;
 
       Slot       = &App->Store.Slots[Index];
       IsSelected = (Index == App->Selected);
-      Y          = Top + (Index - App->Top) * (ItemHeight + Gap);
 
       KblUiFillRect (Ui, ListX, Y, ListWidth, ItemHeight, IsSelected ? KBL_ACCENT : KBL_PANEL);
       if (!IsSelected) {
         KblUiFillRect (Ui, ListX, Y + ItemHeight - Scale, ListWidth, Scale, KBL_BORDER);
+        KblUiFillRect (Ui, ListX, Y, Scale, ItemHeight, KBL_BORDER);
+        KblUiFillRect (Ui, ListX + ListWidth - Scale, Y, Scale, ItemHeight, KBL_BORDER);
       }
 
-      UnicodeSPrint (Text, sizeof (Text), L"%u", Index + 1);
-      KblUiDrawText (
+      TitleScale = (StrLen (Slot->Name) > 14) ? Scale : 2 * Scale;
+      KblUiDrawTextWrapped (
         Ui,
-        ListX + 5 * Scale,
+        ListX + 8 * Scale,
         Y + 2 * Scale,
-        Scale,
-        Text,
-        IsSelected ? KBL_ACCENT_DARK : KBL_MUTED
-        );
-
-      KblUiDrawText (
-        Ui,
-        ListX + 14 * Scale,
-        Y + 2 * Scale,
-        Scale,
+        ListWidth - 16 * Scale,
+        TitleScale,
         Slot->Name,
         IsSelected ? KBL_ACCENT_DARK : KBL_TEXT
         );
 
-      if (Slot->HasOs && Slot->HasData) {
-        UnicodeSPrint (Status, sizeof (Status), L"OS + DATA");
-      } else if (Slot->HasOs) {
-        UnicodeSPrint (Status, sizeof (Status), L"OS");
-      } else if (Slot->HasData) {
-        UnicodeSPrint (Status, sizeof (Status), L"DATA");
-      } else {
-        UnicodeSPrint (Status, sizeof (Status), L"EMPTY");
-      }
-      TextWidth = KblUiTextWidth (Status, Scale);
       KblUiDrawText (
         Ui,
-        ListX + ListWidth - TextWidth - 5 * Scale,
-        Y + 2 * Scale,
+        ListX + 8 * Scale,
+        Y + 18 * Scale,
         Scale,
-        Status,
+        KblSlotStatus (Slot, Status, sizeof (Status)),
         IsSelected ? KBL_ACCENT_DARK : KBL_MUTED
         );
+
+      Y += ItemHeight + Gap;
     }
 
     if (App->Top > 0) {
-      KblUiDrawText (Ui, Ui->Width / 2 - 4 * Scale, Top - 10 * Scale, Scale, L"^", KBL_MUTED);
+      KblUiDrawText (Ui, Ui->Width / 2 - 4 * Scale, ListTop - 10 * Scale, Scale, L"^", KBL_MUTED);
     }
     if (App->Top + Visible < Count) {
       KblUiDrawText (
         Ui,
         Ui->Width / 2 - 4 * Scale,
-        Top + Visible * (ItemHeight + Gap),
+        Ui->Height - FooterHeight - Margin - 10 * Scale,
         Scale,
         L"v",
         KBL_MUTED
@@ -250,7 +284,6 @@ KblRenderMenu (
     }
   }
 
-  // Footer
   KblUiDrawText (
     Ui,
     (Ui->Width - KblUiTextWidth (L"VOL UP/DN  MOVE     POWER  SELECT", Scale)) / 2,
@@ -276,29 +309,44 @@ KblRenderConfirm (
   UINTN     BoxY;
   UINTN     ButtonWidth;
   UINTN     ButtonY;
-  CHAR16    Line[160];
+  UINTN     TextY;
+  CHAR16    Line[192];
   CHAR16    SizeKernel[32];
   CHAR16    SizeRamdisk[32];
   KBL_SLOT  *Slot;
 
   Ui      = &App->Ui;
   Scale   = Ui->Scale;
-  Margin  = 8 * Scale;
+  Margin  = 6 * Scale;
   Slot    = &App->Store.Slots[App->Selected];
 
   KblRenderMenu (App);
 
-  BoxWidth  = MIN (Ui->Width - 4 * Margin, 220 * Scale);
-  BoxHeight = 66 * Scale;
+  BoxWidth  = MIN (Ui->Width - 4 * Margin, 250 * Scale);
+  BoxHeight = 96 * Scale;
   BoxX      = (Ui->Width - BoxWidth) / 2;
   BoxY      = (Ui->Height - BoxHeight) / 2;
 
   KblUiFillRect (Ui, BoxX, BoxY, BoxWidth, BoxHeight, KBL_PANEL);
   KblUiFillRect (Ui, BoxX, BoxY, BoxWidth, Scale, KBL_ACCENT);
   KblUiFillRect (Ui, BoxX, BoxY + BoxHeight - Scale, BoxWidth, Scale, KBL_BORDER);
+  KblUiFillRect (Ui, BoxX, BoxY, Scale, BoxHeight, KBL_BORDER);
+  KblUiFillRect (Ui, BoxX + BoxWidth - Scale, BoxY, Scale, BoxHeight, KBL_BORDER);
 
-  KblUiDrawText (Ui, BoxX + 6 * Scale, BoxY + 6 * Scale, Scale, L"BOOT SYSTEM", KBL_MUTED);
-  KblUiDrawText (Ui, BoxX + 6 * Scale, BoxY + 16 * Scale, 2 * Scale, Slot->Name, KBL_TEXT);
+  TextY = BoxY + 6 * Scale;
+  KblUiDrawText (Ui, BoxX + 7 * Scale, TextY, Scale, L"BOOT SYSTEM", KBL_MUTED);
+  TextY += 12 * Scale;
+
+  TextY = KblUiDrawTextWrapped (
+            Ui,
+            BoxX + 7 * Scale,
+            TextY,
+            BoxWidth - 14 * Scale,
+            2 * Scale,
+            Slot->Name,
+            KBL_TEXT
+            );
+  TextY += 2 * Scale;
 
   if (App->HasBoot) {
     KblSizeString (App->Boot.KernelSize, SizeKernel, sizeof (SizeKernel));
@@ -311,16 +359,25 @@ KblRenderConfirm (
       SizeKernel,
       SizeRamdisk
       );
-    KblUiDrawText (Ui, BoxX + 6 * Scale, BoxY + 34 * Scale, Scale, Line, KBL_MUTED);
+    TextY = KblUiDrawTextWrapped (
+              Ui,
+              BoxX + 7 * Scale,
+              TextY,
+              BoxWidth - 14 * Scale,
+              Scale,
+              Line,
+              KBL_MUTED
+              );
   } else {
-    KblUiDrawText (
-      Ui,
-      BoxX + 6 * Scale,
-      BoxY + 34 * Scale,
-      Scale,
-      L"boot.img missing or unreadable",
-      KBL_WARN
-      );
+    TextY = KblUiDrawTextWrapped (
+              Ui,
+              BoxX + 7 * Scale,
+              TextY,
+              BoxWidth - 14 * Scale,
+              Scale,
+              L"boot.img missing or unreadable",
+              KBL_WARN
+              );
   }
 
   if (App->HasVendor) {
@@ -332,27 +389,44 @@ KblRenderConfirm (
       App->Vendor.DtbSize,
       App->Vendor.FragmentCount
       );
-    KblUiDrawText (Ui, BoxX + 6 * Scale, BoxY + 42 * Scale, Scale, Line, KBL_MUTED);
+    TextY = KblUiDrawTextWrapped (
+              Ui,
+              BoxX + 7 * Scale,
+              TextY,
+              BoxWidth - 14 * Scale,
+              Scale,
+              Line,
+              KBL_MUTED
+              );
   } else {
-    KblUiDrawText (
-      Ui,
-      BoxX + 6 * Scale,
-      BoxY + 42 * Scale,
-      Scale,
-      L"vendor_boot.img missing",
-      KBL_MUTED
-      );
+    TextY = KblUiDrawTextWrapped (
+              Ui,
+              BoxX + 7 * Scale,
+              TextY,
+              BoxWidth - 14 * Scale,
+              Scale,
+              L"vendor_boot.img missing",
+              KBL_MUTED
+              );
   }
 
-  ButtonWidth = (BoxWidth - 18 * Scale) / 2;
-  ButtonY     = BoxY + BoxHeight - 14 * Scale;
-  KblDrawButton (Ui, BoxX + 6 * Scale, ButtonY, ButtonWidth, 9 * Scale, L"BOOT", App->ConfirmChoice == 0);
+  ButtonWidth = (BoxWidth - 21 * Scale) / 2;
+  ButtonY     = BoxY + BoxHeight - 22 * Scale;
   KblDrawButton (
     Ui,
-    BoxX + 12 * Scale + ButtonWidth,
+    BoxX + 7 * Scale,
     ButtonY,
     ButtonWidth,
-    9 * Scale,
+    16 * Scale,
+    L"BOOT",
+    App->ConfirmChoice == 0
+    );
+  KblDrawButton (
+    Ui,
+    BoxX + 14 * Scale + ButtonWidth,
+    ButtonY,
+    ButtonWidth,
+    16 * Scale,
     L"CANCEL",
     App->ConfirmChoice == 1
     );
@@ -374,33 +448,91 @@ KblRenderMessage (
 
   Ui      = &App->Ui;
   Scale   = Ui->Scale;
-  Margin  = 8 * Scale;
+  Margin  = 6 * Scale;
 
   KblRenderMenu (App);
 
-  BoxWidth  = MIN (Ui->Width - 4 * Margin, 220 * Scale);
-  BoxHeight = 30 * Scale;
+  BoxWidth  = MIN (Ui->Width - 4 * Margin, 250 * Scale);
+  BoxHeight = 46 * Scale;
   BoxX      = (Ui->Width - BoxWidth) / 2;
   BoxY      = (Ui->Height - BoxHeight) / 2;
 
   KblUiFillRect (Ui, BoxX, BoxY, BoxWidth, BoxHeight, KBL_PANEL);
   KblUiFillRect (Ui, BoxX, BoxY, BoxWidth, Scale, KBL_ACCENT);
-  KblUiDrawText (
+  KblUiFillRect (Ui, BoxX, BoxY + BoxHeight - Scale, BoxWidth, Scale, KBL_BORDER);
+
+  KblUiDrawTextWrapped (
     Ui,
-    BoxX + (BoxWidth - KblUiTextWidth (App->Message, Scale)) / 2,
-    BoxY + 8 * Scale,
+    BoxX + 7 * Scale,
+    BoxY + 7 * Scale,
+    BoxWidth - 14 * Scale,
     Scale,
     App->Message,
     KBL_TEXT
     );
   KblUiDrawText (
     Ui,
-    BoxX + (BoxWidth - KblUiTextWidth (L"POWER to continue", Scale)) / 2,
-    BoxY + 19 * Scale,
+    BoxX + 7 * Scale,
+    BoxY + BoxHeight - 13 * Scale,
     Scale,
     L"POWER to continue",
     KBL_MUTED
     );
+}
+
+STATIC
+VOID
+KblDraw (
+  IN KBL_APP  *App
+  )
+{
+  switch (App->Screen) {
+    case KBL_SCREEN_CONFIRM:
+      KblRenderConfirm (App);
+      break;
+    case KBL_SCREEN_MESSAGE:
+      KblRenderMessage (App);
+      break;
+    case KBL_SCREEN_MENU:
+    default:
+      KblRenderMenu (App);
+      break;
+  }
+  KblUiPresent (&App->Ui);
+}
+
+STATIC
+VOID
+KblLoadSlotInfo (
+  IN KBL_APP  *App
+  )
+{
+  EFI_STATUS  Status;
+  CHAR16      Path[KBL_SLOT_NAME_MAX + 32];
+  VOID        *Data;
+  UINTN       Size;
+  KBL_SLOT    *Slot;
+
+  App->HasBoot   = FALSE;
+  App->HasVendor = FALSE;
+  ZeroMem (&App->Boot, sizeof (App->Boot));
+  ZeroMem (&App->Vendor, sizeof (App->Vendor));
+
+  Slot = &App->Store.Slots[App->Selected];
+
+  UnicodeSPrint (Path, sizeof (Path), L"OS\\%s\\boot.img", Slot->Name);
+  Status = KblStoreReadFile (&App->Store, Path, KBL_BOOT_PAGE_SIZE, &Data, &Size);
+  if (!EFI_ERROR (Status)) {
+    App->HasBoot = !EFI_ERROR (KblBootImageParseHeader (Data, Size, &App->Boot));
+    FreePool (Data);
+  }
+
+  UnicodeSPrint (Path, sizeof (Path), L"OS\\%s\\vendor_boot.img", Slot->Name);
+  Status = KblStoreReadFile (&App->Store, Path, 4 * 1024 * 1024, &Data, &Size);
+  if (!EFI_ERROR (Status)) {
+    App->HasVendor = !EFI_ERROR (KblVendorBootParse (Data, Size, &App->Vendor));
+    FreePool (Data);
+  }
 }
 
 STATIC
@@ -466,10 +598,11 @@ KblLogSlotImages (
 }
 
 STATIC
-VOID
+BOOLEAN
 KblPrepareHandoff (
-  IN KBL_APP  *App,
-  IN KBL_SLOT *Slot
+  IN  KBL_APP         *App,
+  IN  KBL_SLOT        *Slot,
+  OUT KBL_LINUX_LAYOUT *Layout
   )
 {
   EFI_STATUS              Status;
@@ -479,106 +612,199 @@ KblPrepareHandoff (
   KBL_BOOT_IMAGE          Boot;
   KBL_ARM64_KERNEL_HEADER Header;
   KBL_CPU_STATE           Cpu;
+  CONST VOID              *Fdt;
+  UINTN                   FdtSize;
+  VOID                    *DtbData;
+  UINT64                  MemBase;
+  UINT64                  MemSize;
+
+  DtbData = NULL;
 
   UnicodeSPrint (Path, sizeof (Path), L"OS\\%s\\boot.img", Slot->Name);
   Status = KblStoreReadFile (&App->Store, Path, 128 * 1024 * 1024, &Data, &Size);
   if (EFI_ERROR (Status)) {
     UnicodeSPrint (App->Message, sizeof (App->Message), L"boot.img read failed (%r)", Status);
-    return;
+    return FALSE;
   }
 
   Status = KblBootImageParse (Data, Size, &Boot);
   if (EFI_ERROR (Status)) {
     UnicodeSPrint (App->Message, sizeof (App->Message), L"boot.img parse failed (%r)", Status);
     FreePool (Data);
-    return;
+    return FALSE;
   }
 
   Status = KblLinuxCheckCpu (&Cpu);
   if (EFI_ERROR (Status)) {
     UnicodeSPrint (App->Message, sizeof (App->Message), L"CPU state read failed (%r)", Status);
     FreePool (Data);
-    return;
+    return FALSE;
+  }
+  if (!Cpu.AtEl1) {
+    // QHEE owns EL2 on the A52s; never try to transition.
+    UnicodeSPrint (
+      App->Message,
+      sizeof (App->Message),
+      L"refusing handoff: CurrentEL is EL%u, expected EL1",
+      Cpu.ExceptionLevel
+      );
+    Print (L"KBL: refusing handoff at EL%u (QHEE owns EL2)\n", Cpu.ExceptionLevel);
+    FreePool (Data);
+    return FALSE;
   }
 
   Status = KblLinuxValidateKernel (Boot.Kernel, Boot.KernelSize, &Header);
   if (EFI_ERROR (Status)) {
     UnicodeSPrint (App->Message, sizeof (App->Message), L"not a bootable arm64 Image (%r)", Status);
-    Print (L"KBL: handoff prep %s: kernel invalid (%r)\n", Slot->Name, Status);
     FreePool (Data);
+    return FALSE;
+  }
+
+  Status = KblLinuxGetFirmwareDtb (&Fdt, &FdtSize);
+  if (EFI_ERROR (Status)) {
+    // QEMU test override: an explicit DTB in the slot.
+    DtbData = NULL;
+    UnicodeSPrint (Path, sizeof (Path), L"OS\\%s\\dtb.img", Slot->Name);
+    Status = KblStoreReadFile (&App->Store, Path, 4 * 1024 * 1024, &DtbData, &FdtSize);
+    if (!EFI_ERROR (Status)) {
+      Fdt = DtbData;
+    } else {
+      UnicodeSPrint (App->Message, sizeof (App->Message), L"no device tree available (%r)", Status);
+      FreePool (Data);
+      return FALSE;
+    }
+  }
+
+  if (!EFI_ERROR (KblLinuxGetMemoryRange (Fdt, &MemBase, &MemSize))) {
+    Print (L"KBL: dtb memory 0x%lx+0x%lx\n", MemBase, MemSize);
+  }
+
+  Status = KblLinuxPrepareLayout (
+             Fdt,
+             Header.TextOffset,
+             MAX ((UINT64)Boot.KernelSize, Header.ImageSize),
+             Boot.RamdiskSize,
+             FdtSize,
+             Layout
+             );
+  if (EFI_ERROR (Status)) {
+    UnicodeSPrint (App->Message, sizeof (App->Message), L"memory placement failed (%r)", Status);
+    if (DtbData != NULL) {
+      FreePool (DtbData);
+    }
+    FreePool (Data);
+    return FALSE;
+  }
+
+  CopyMem ((VOID *)(UINTN)Layout->KernelEntry, Boot.Kernel, Boot.KernelSize);
+  if (Boot.RamdiskSize != 0) {
+    CopyMem ((VOID *)(UINTN)Layout->InitrdBase, Boot.Ramdisk, Boot.RamdiskSize);
+  }
+
+  Status = KblLinuxPrepareDtb (
+             Fdt,
+             FdtSize,
+             (VOID *)(UINTN)Layout->DtbBase,
+             Layout->DtbPages * EFI_PAGE_SIZE,
+             Layout->InitrdBase,
+             Layout->InitrdBase + Boot.RamdiskSize,
+             Boot.Cmdline
+             );
+  if (EFI_ERROR (Status)) {
+    UnicodeSPrint (App->Message, sizeof (App->Message), L"device tree preparation failed (%r)", Status);
+    if (DtbData != NULL) {
+      FreePool (DtbData);
+    }
+    FreePool (Data);
+    return FALSE;
+  }
+
+  KblLinuxCleanRanges (
+    Layout,
+    Boot.KernelSize,
+    Boot.RamdiskSize,
+    Layout->DtbPages * EFI_PAGE_SIZE
+    );
+
+  Print (
+    L"KBL: handoff ready: entry 0x%lx dtb 0x%lx initrd 0x%lx+0x%lx\n",
+    Layout->KernelEntry,
+    Layout->DtbBase,
+    Layout->InitrdBase,
+    Boot.RamdiskSize
+    );
+
+  FreePool (Data);
+  if (DtbData != NULL) {
+    FreePool (DtbData);
+  }
+  return TRUE;
+}
+
+STATIC
+VOID
+KblArmHandoff (
+  IN KBL_APP          *App,
+  IN KBL_LINUX_LAYOUT *Layout
+  )
+{
+  EFI_STATUS                Status;
+  UINTN                     MapSize;
+  UINTN                     MapKey;
+  UINTN                     DescriptorSize;
+  UINT32                    DescriptorVersion;
+  EFI_MEMORY_DESCRIPTOR     *Map;
+  UINTN                     Attempt;
+
+  MapKey            = 0;
+  DescriptorSize    = 0;
+  DescriptorVersion = 0;
+  Map               = NULL;
+  Status            = EFI_LOAD_ERROR;
+
+  Print (
+    L"KBL: ExitBootServices -> jump 0x%lx dtb 0x%lx\n",
+    Layout->KernelEntry,
+    Layout->DtbBase
+    );
+
+  // The memory map key changes whenever anything allocates. Retry with a
+  // fresh map instead of printing between GetMemoryMap and ExitBootServices.
+  for (Attempt = 0; Attempt < 4; Attempt++) {
+    MapSize = 0;
+    Status  = gBS->GetMemoryMap (&MapSize, Map, &MapKey, &DescriptorSize, &DescriptorVersion);
+    if (Status == EFI_BUFFER_TOO_SMALL) {
+      if (Map != NULL) {
+        FreePool (Map);
+      }
+      // Slack for allocations made while getting the map.
+      MapSize += 4 * DescriptorSize;
+      Map      = AllocatePool (MapSize);
+      if (Map == NULL) {
+        Status = EFI_OUT_OF_RESOURCES;
+        break;
+      }
+      Status = gBS->GetMemoryMap (&MapSize, Map, &MapKey, &DescriptorSize, &DescriptorVersion);
+    }
+    if (EFI_ERROR (Status)) {
+      break;
+    }
+
+    Status = gBS->ExitBootServices (App->ImageHandle, MapKey);
+    if (!EFI_ERROR (Status)) {
+      break;
+    }
+  }
+
+  if (EFI_ERROR (Status)) {
+    Print (L"KBL: ExitBootServices failed: %r\n", Status);
+    UnicodeSPrint (App->Message, sizeof (App->Message), L"ExitBootServices failed (%r)", Status);
     return;
   }
 
-  Print (
-    L"KBL: handoff prep %s: EL%u, text_offset 0x%lx, image_size 0x%lx\n",
-    Slot->Name,
-    Cpu.ExceptionLevel,
-    Header.TextOffset,
-    Header.ImageSize
-    );
-
-  if (Cpu.AtEl1) {
-    UnicodeSPrint (App->Message, sizeof (App->Message), L"arm64 kernel OK at EL1 - jump not armed");
-  } else {
-    UnicodeSPrint (App->Message, sizeof (App->Message), L"kernel OK, but not at EL1 - jump not armed");
-  }
-
-  FreePool (Data);
-}
-
-STATIC
-VOID
-KblDraw (
-  IN KBL_APP  *App
-  )
-{
-  switch (App->Screen) {
-    case KBL_SCREEN_CONFIRM:
-      KblRenderConfirm (App);
-      break;
-    case KBL_SCREEN_MESSAGE:
-      KblRenderMessage (App);
-      break;
-    case KBL_SCREEN_MENU:
-    default:
-      KblRenderMenu (App);
-      break;
-  }
-  KblUiPresent (&App->Ui);
-}
-
-STATIC
-VOID
-KblLoadSlotInfo (
-  IN KBL_APP  *App
-  )
-{
-  EFI_STATUS  Status;
-  CHAR16      Path[KBL_SLOT_NAME_MAX + 32];
-  VOID        *Data;
-  UINTN       Size;
-  KBL_SLOT    *Slot;
-
-  App->HasBoot   = FALSE;
-  App->HasVendor = FALSE;
-  ZeroMem (&App->Boot, sizeof (App->Boot));
-  ZeroMem (&App->Vendor, sizeof (App->Vendor));
-
-  Slot = &App->Store.Slots[App->Selected];
-
-  UnicodeSPrint (Path, sizeof (Path), L"OS\\%s\\boot.img", Slot->Name);
-  Status = KblStoreReadFile (&App->Store, Path, KBL_BOOT_PAGE_SIZE, &Data, &Size);
-  if (!EFI_ERROR (Status)) {
-    App->HasBoot = !EFI_ERROR (KblBootImageParseHeader (Data, Size, &App->Boot));
-    FreePool (Data);
-  }
-
-  UnicodeSPrint (Path, sizeof (Path), L"OS\\%s\\vendor_boot.img", Slot->Name);
-  Status = KblStoreReadFile (&App->Store, Path, 4 * 1024 * 1024, &Data, &Size);
-  if (!EFI_ERROR (Status)) {
-    App->HasVendor = !EFI_ERROR (KblVendorBootParse (Data, Size, &App->Vendor));
-    FreePool (Data);
-  }
+  // Point of no return: no boot services, no console, no UEFI runtime.
+  KblLinuxJump (Layout->KernelEntry, Layout->DtbBase);
+  CpuDeadLoop ();
 }
 
 EFI_STATUS
@@ -592,7 +818,6 @@ KblAppEntry (
   KBL_APP     *App;
   KBL_KEY     Key;
 
-  (VOID)ImageHandle;
   (VOID)SystemTable;
 
   Print (L"\nKBL-UEFI boot manager starting\n");
@@ -601,6 +826,7 @@ KblAppEntry (
   if (App == NULL) {
     return EFI_OUT_OF_RESOURCES;
   }
+  App->ImageHandle = ImageHandle;
 
   Status = KblUiInit (&App->Ui);
   if (EFI_ERROR (Status)) {
@@ -615,10 +841,10 @@ KblAppEntry (
 
   KblLogSlotImages (App);
 
-  App->Screen         = KBL_SCREEN_MENU;
-  App->Selected       = 0;
-  App->Top            = 0;
-  App->ConfirmChoice  = 1;
+  App->Screen        = KBL_SCREEN_MENU;
+  App->Selected      = 0;
+  App->Top           = 0;
+  App->ConfirmChoice = 1;
 
   KblInputFlush ();
   Print (L"KBL_MENU_READY\n");
@@ -642,7 +868,7 @@ KblAppEntry (
         } else if (Key == KBL_KEY_SELECT) {
           KblLoadSlotInfo (App);
           Print (L"KBL: confirm %s\n", App->Store.Slots[App->Selected].Name);
-          App->ConfirmChoice = 1; // safe default
+          App->ConfirmChoice = 1;
           App->Screen        = KBL_SCREEN_CONFIRM;
         } else if (Key == KBL_KEY_BACK || Key == KBL_KEY_QUIT) {
           goto Done;
@@ -654,11 +880,17 @@ KblAppEntry (
           App->ConfirmChoice ^= 1;
         } else if (Key == KBL_KEY_SELECT) {
           if (App->ConfirmChoice == 0) {
+            KBL_LINUX_LAYOUT  Layout;
+
             Print (
-              L"KBL: boot requested %s (handoff scaffold)\n",
+              L"KBL: boot requested %s (handoff)\n",
               App->Store.Slots[App->Selected].Name
               );
-            KblPrepareHandoff (App, &App->Store.Slots[App->Selected]);
+            if (KblPrepareHandoff (App, &App->Store.Slots[App->Selected], &Layout)) {
+              KblArmHandoff (App, &Layout);
+            } else {
+              Print (L"KBL: handoff not armed: %s\n", App->Message);
+            }
             App->Screen = KBL_SCREEN_MESSAGE;
           } else {
             Print (L"KBL: cancel\n");
