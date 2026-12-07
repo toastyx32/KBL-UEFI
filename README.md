@@ -4,8 +4,9 @@
 `boot.img` in place of the Android kernel, keeps every operating system and every per-OS data image
 on the existing `userdata` partition, and never repartitions the device.
 
-> Status: **planning / scaffold**. Nothing here boots yet. The master plan is
-> [`docs/PLAN.md`](docs/PLAN.md).
+> Status: **scaffold**. `KblApp.efi` builds for AArch64/X64 and boots in QEMU (AArch64 + AAVMF
+> under TCG, x86_64 + OVMF under KVM). The store, menu, handoff and recovery are not implemented
+> yet. The master plan is [`docs/PLAN.md`](docs/PLAN.md).
 
 ## The idea
 

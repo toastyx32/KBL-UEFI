@@ -14,36 +14,63 @@
 > The host is x86_64, so KVM accelerates only x86_64 guests. AArch64 runs under TCG here.
 > Native AArch64 KVM requires an AArch64 host or CI runner.
 
-## Host status (2026-12-07)
+## Host status (verified 2026-12-07)
 
-`qemu-system-*` is **not installed** and the host has no passwordless sudo. Available without
-root: `clang`/`ld.lld` (AArch64 cross-compilation), `meson`, `ninja`, `pkg-config`, glib and pixman
-development files. Plan: build QEMU from source into `~/.local/qemu` (aarch64-softmmu and
-x86_64-softmmu targets). `/usr/share/OVMF/x64` is already present for the x86_64/KVM tests; an
-AAVMF/`QEMU_EFI.fd` for AArch64 must be obtained or built from EDK2's `ArmVirtQemu`.
+- QEMU 9.2.0 built locally at `~/.local/qemu-kbl` (no root used, isolated from the
+  system/user QEMU 11).
+- `qemu-system-aarch64` and `qemu-system-x86_64` both run.
+- AAVMF installed (`/usr/share/AAVMF/AAVMF_CODE.fd`, `AAVMF_VARS.fd`).
+- OVMF x64 installed (`/usr/share/OVMF/x64/OVMF_CODE.4m.fd`, `OVMF_VARS.4m.fd`).
+- EDK2 submodule at `edk2/`, BaseTools built.
+- `clang`/`ld.lld` (CLANGDWARF toolchain) work for AARCH64; `nasm` is installed for X64.
 
-Nothing is flashed to the device until KBL boots in the emulator (user requirement).
-
-## Commands (planned)
+Add the local QEMU to PATH:
 
 ```bash
-# L0
-python -m unittest discover -s tests/unit -v
+export PATH=$HOME/.local/qemu-kbl/bin:$PATH
+```
 
-# L1 (x86_64 UEFI app)
-qemu-system-x86_64 -enable-kvm -M q35 -m 2G \
-  -bios /usr/share/OVMF/OVMF_CODE.fd \
-  -drive file=out/kbl-x64.img,format=raw,if=virtio -nographic
+## Build the KBL app
 
-# L2 (AArch64 UEFI app)
-qemu-system-aarch64 -M virt -cpu max -m 2G -nographic \
-  -bios /usr/share/AAVMF/AAVMF_CODE.fd \
-  -drive file=out/kbl-a64.img,format=raw,if=virtio
+```bash
+cd kbl-uefi
+export WORKSPACE=$PWD
+export PACKAGES_PATH=$PWD/edk2:$PWD/kbl:$PWD
+source edk2/edksetup.sh
 
-# L3 (ABL simulator: U-Boot loads KBL boot.img)
-qemu-system-aarch64 -M virt -cpu max -m 2G -nographic \
-  -bios u-boot.bin \
-  -drive file=out/boot.img,format=raw,if=virtio
+# AArch64 (real target)
+build -a AARCH64 -t CLANGDWARF -b DEBUG -p KblPkg/KblPkg.dsc -n 4
+# x86_64 (fast KVM logic tests)
+build -a X64 -t CLANGDWARF -b DEBUG -p KblPkg/KblPkg.dsc -n 4
+```
+
+Outputs:
+
+```
+Build/Kbl/DEBUG_CLANGDWARF/AARCH64/KblPkg/Application/KblApp/KblApp/OUTPUT/KblApp.efi
+Build/Kbl/DEBUG_CLANGDWARF/X64/KblPkg/Application/KblApp/KblApp/OUTPUT/KblApp.efi
+```
+
+## Boot the app in QEMU (verified)
+
+```bash
+# AArch64 + AAVMF, TCG (banner prints, then the firmware menu)
+QEMU=$HOME/.local/qemu-kbl/bin/qemu-system-aarch64 \
+  timeout 75 tests/qemu/run-aarch64.sh \
+  Build/Kbl/DEBUG_CLANGDWARF/AARCH64/KblPkg/Application/KblApp/KblApp/OUTPUT/KblApp.efi
+
+# x86_64 + OVMF, KVM
+QEMU=$HOME/.local/qemu-kbl/bin/qemu-system-x86_64 \
+  timeout 45 tests/qemu/run-x64.sh \
+  Build/Kbl/DEBUG_CLANGDWARF/X64/KblPkg/Application/KblApp/KblApp/OUTPUT/KblApp.efi
+```
+
+Expected banner:
+
+```
+KBL-UEFI - KernelBootloader-UEFI
+Version: 0.1.0-scaffold
+Store format: v0 (draft)
 ```
 
 ## Golden images

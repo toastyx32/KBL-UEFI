@@ -13,9 +13,11 @@ Build/
 *.gz
 *.zst
 
-# EDK2
-edk2/
-edk2-msm/
+# Local QEMU builds - kept outside the repo, ignored if copied in
+qemu-build/
+qemu-kbl/
+
+# EDK2 build outputs
 Conf/
 BaseTools/Source/C/bin/
 BaseTools/BinWrappers/
