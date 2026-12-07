@@ -1,0 +1,29 @@
+## @file
+# KBL UEFI boot manager application (scaffold).
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = KblApp
+  FILE_GUID      = a1c7e3f2-58b9-4d06-9e4a-7f2b1c8d5e30
+  MODULE_TYPE    = UEFI_APPLICATION
+  VERSION_STRING = 0.1
+  ENTRY_POINT    = KblAppEntry
+
+[Sources]
+  KblApp.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  KblPkg/KblPkg.dec
+
+[LibraryClasses]
+  UefiApplicationEntryPoint
+  UefiBootServicesTableLib
+  UefiLib
+  PrintLib
+  DebugLib
+  BaseLib
+  KblCore

@@ -1,0 +1,34 @@
+## @file
+# KBL UEFI package build description (scaffold).
+#
+# Builds the KBL UEFI application for AARCH64 (real target) and X64 (fast QEMU/KVM
+# logic tests). Requires EDK2 to be present as a submodule at ../../edk2.
+#
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  PLATFORM_NAME           = KblPkg
+  PLATFORM_GUID           = 2f7d4a10-9c3b-4e6a-b8d1-4a0f7c2e9b55
+  PLATFORM_VERSION        = 0.1
+  DSC_SPECIFICATION       = 0x00010005
+  OUTPUT_DIRECTORY        = Build/Kbl
+  SUPPORTED_ARCHITECTURES = AARCH64|X64
+  BUILD_TARGETS           = DEBUG|RELEASE
+  SKUID_IDENTIFIER        = DEFAULT
+
+[LibraryClasses]
+  BaseLib|MdePkg/Library/BaseLib/BaseLib.inf
+  BaseMemoryLib|MdePkg/Library/BaseMemoryLib/BaseMemoryLib.inf
+  DebugLib|MdePkg/Library/BaseDebugLibNull/BaseDebugLibNull.inf
+  MemoryAllocationLib|MdePkg/Library/UefiMemoryAllocationLib/UefiMemoryAllocationLib.inf
+  PcdLib|MdePkg/Library/BasePcdLibNull/BasePcdLibNull.inf
+  PrintLib|MdePkg/Library/BasePrintLib/BasePrintLib.inf
+  UefiApplicationEntryPoint|MdePkg/Library/UefiApplicationEntryPoint/UefiApplicationEntryPoint.inf
+  UefiBootServicesTableLib|MdePkg/Library/UefiBootServicesTableLib/UefiBootServicesTableLib.inf
+  UefiLib|MdePkg/Library/UefiLib/UefiLib.inf
+  KblCore|KblPkg/Library/KblCore/KblCore.inf
+
+[Components]
+  KblPkg/Application/KblApp/KblApp.inf
+  KblPkg/Library/KblCore/KblCore.inf

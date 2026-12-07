@@ -1,0 +1,32 @@
+# Example device configuration - every value must be VERIFIED on the device.
+# Copy to configs/<codename>.toml and fill in measured values.
+
+[device]
+codename = "a52sxq"
+display_name = "Samsung Galaxy A52s 5G"
+soc = "sm7325"
+arch = "aarch64"
+boot_header_version = 3        # user-provided; verify against boot.img
+bootloader = "samsung-download-mode"  # Odin/Heimdall, no fastboot assumed
+
+[store]
+filesystem = "ext4"
+label = "KBLSTORE"
+top_level = ["OS", "DATA"]
+
+[recovery]
+# KBL Recovery is bundled inside the KBL boot image.
+# The normal TWRP is chainloaded read-only; never write this partition.
+write_recovery_partition = false
+
+[limits]
+# Measure and fill these in M0:
+# boot_partition_size = 0
+# kernel_load_address = 0
+# ramdisk_load_address = 0
+# ramdisk_end_address = 0
+
+[policy]
+# Project rule: Gunyah platforms are out of scope. Verify hypervisor at M0.
+allow_gunyah = false
+single_core_uefi = true

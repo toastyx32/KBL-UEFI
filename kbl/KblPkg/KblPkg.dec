@@ -1,0 +1,22 @@
+## @file
+# KBL UEFI package declarations.
+#
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  DEC_SPECIFICATION = 0x00010005
+  PACKAGE_NAME      = KblPkg
+  PACKAGE_GUID      = 6b8f9c1e-3a4d-4e2f-9b7a-1c5d8e0f2a31
+  PACKAGE_VERSION   = 0.1
+
+[Includes]
+  Include
+
+[LibraryClasses]
+  ##  KBL core model: slot identity, validation, version information.
+  KblCore|Include/Library/KblCore.h
+
+[Guids]
+  ##  KBL store root directory marker (planned).
+  gKblStoreRootGuid = { 0x9a3c2f7e, 0x1b4d, 0x4c8e, { 0x8f, 0x2a, 0x6d, 0x1e, 0x5b, 0x9c, 0x0a, 0x73 } }

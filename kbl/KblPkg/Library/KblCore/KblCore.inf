@@ -1,0 +1,24 @@
+## @file
+# KBL core model library.
+#
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = KblCore
+  FILE_GUID      = 4d1e8a62-7c05-4b9f-a3d8-2e6c0b5f9a14
+  MODULE_TYPE    = BASE
+  VERSION_STRING = 0.1
+  LIBRARY_CLASS  = KblCore
+
+[Sources]
+  KblCore.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  KblPkg/KblPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DebugLib

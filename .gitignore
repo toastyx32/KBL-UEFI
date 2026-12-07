@@ -1,0 +1,41 @@
+# Build outputs
+out/
+build/
+Build/
+*.o
+*.obj
+*.efi
+*.bin
+*.img
+*.iso
+*.cpio
+*.lz4
+*.gz
+*.zst
+
+# EDK2
+edk2/
+edk2-msm/
+Conf/
+BaseTools/Source/C/bin/
+BaseTools/BinWrappers/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+
+# Editors
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Secrets - never commit tokens, keys or device dumps
+*.pem
+*.key
+*.token
+.env
+secrets/
