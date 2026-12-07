@@ -80,6 +80,11 @@ outside of the kernel" and the kernel issues `CPU_ON`:
 
 The bundled recovery kernel is a normal Linux kernel and does bring up all cores.
 
+**Hypervisor:** on the A52s, QHEE owns EL2 and KBL runs at EL1. KBL must never touch EL2
+state, the `hyp` partition or the hypervisor's reserved memory, and must not copy Renegade's
+EL2 setup path. The OS's `hyp_core_ctl` driver reserves CPUs for the hypervisor; KBL leaves
+all CPU power state alone. Full policy: `docs/DEVICE-a52sxq.md`.
+
 ---
 
 ## 3. Repository layout
@@ -234,6 +239,11 @@ Details:
 - **init_boot:** v4 devices keep the generic ramdisk there
   (<https://source.android.com/docs/core/architecture/partitions/generic-boot>); v3 (A52s) keeps it in
   `boot`.
+- **/data fstab:** the first-stage fstab in `vendor_boot` only covers `system`/`vendor`/`product`.
+  The `/data` and `/metadata` entries live in the OS vendor image (and recovery fstab), so
+  redirecting `/data` means either mapping the `userdata` by-name device to the slot image (no fstab
+  change, keeps encryption expectations) or patching the vendor fstab at slot import. See
+  `docs/DEVICE-a52sxq.md`.
 - **GKI match:** each slot stores its complete kernel + vendor_boot + vendor_dlkm set. Never mix
   kernels and modules across ROMs (no KMI ABI stability guarantee).
 
@@ -444,8 +454,8 @@ GPLv3 binaries separate. Per-file SPDX headers; full corresponding source.
 
 ## 16. Open questions
 
-1. Exact model/region of the A52s (SM-A528B family) and its bootloader unlock behaviour.
-2. Is the A52s platform Gunyah-based? (If yes, project rule says retarget.)
+1. Exact region variant of the A52s (SM-A528B family) and its bootloader unlock behaviour.
+2. ~~Is the A52s platform Gunyah-based?~~ **Answered: QHEE, not Gunyah (user). KBL runs at EL1.**
 3. Which TWRP/device tree is the recovery baseline for a52sxq?
 4. Desired Android versions for the first guest slots.
 5. Whether to migrate stock Android into a KBL slot automatically during install.
