@@ -31,7 +31,9 @@
   UefiRuntimeServicesTableLib|MdePkg/Library/UefiRuntimeServicesTableLib/UefiRuntimeServicesTableLib.inf
   UefiLib|MdePkg/Library/UefiLib/UefiLib.inf
   KblCore|KblPkg/Library/KblCore/KblCore.inf
+  KblStore|KblPkg/Library/KblStore/KblStore.inf
 
 [Components]
   KblPkg/Application/KblApp/KblApp.inf
   KblPkg/Library/KblCore/KblCore.inf
+  KblPkg/Library/KblStore/KblStore.inf

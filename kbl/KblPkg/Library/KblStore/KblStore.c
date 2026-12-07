@@ -1,0 +1,161 @@
+/** @file
+  KBL Store discovery: find a volume with an OS/ directory and enumerate the
+  OS/ and DATA/ slot directories.
+
+  SPDX-License-Identifier: BSD-2-Clause-Patent
+**/
+
+#include <Uefi.h>
+#include <Protocol/SimpleFileSystem.h>
+#include <Guid/FileInfo.h>
+#include <Library/BaseLib.h>
+#include <Library/BaseMemoryLib.h>
+#include <Library/MemoryAllocationLib.h>
+#include <Library/UefiBootServicesTableLib.h>
+#include <Library/KblStore.h>
+
+STATIC
+KBL_SLOT *
+KblSlotFindOrAdd (
+  IN OUT KBL_STORE *Store,
+  IN CONST CHAR16  *Name
+  )
+{
+  UINTN  Index;
+  KBL_SLOT *Slot;
+
+  for (Index = 0; Index < Store->SlotCount; Index++) {
+    if (StrCmp (Store->Slots[Index].Name, Name) == 0) {
+      return &Store->Slots[Index];
+    }
+  }
+
+  if (Store->SlotCount >= KBL_STORE_MAX_SLOTS) {
+    return NULL;
+  }
+
+  Slot = &Store->Slots[Store->SlotCount++];
+  ZeroMem (Slot, sizeof (*Slot));
+  StrnCpyS (Slot->Name, KBL_SLOT_NAME_MAX, Name, KBL_SLOT_NAME_MAX - 1);
+  return Slot;
+}
+
+STATIC
+EFI_STATUS
+KblScanTopLevel (
+  IN     EFI_FILE_PROTOCOL *Root,
+  IN     CONST CHAR16      *TopLevel,
+  IN     BOOLEAN           IsOs,
+  IN OUT KBL_STORE         *Store
+  )
+{
+  EFI_STATUS         Status;
+  EFI_FILE_PROTOCOL  *Dir;
+  EFI_FILE_INFO      *Info;
+  UINTN              BufferSize;
+  UINTN              ReadSize;
+  KBL_SLOT           *Slot;
+
+  Status = Root->Open (Root, &Dir, (CHAR16 *)TopLevel, EFI_FILE_MODE_READ, EFI_FILE_DIRECTORY);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  BufferSize = SIZE_OF_EFI_FILE_INFO + 256 * sizeof (CHAR16);
+  Info = AllocatePool (BufferSize);
+  if (Info == NULL) {
+    Dir->Close (Dir);
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  for (;;) {
+    ReadSize = BufferSize;
+    Status = Dir->Read (Dir, &ReadSize, Info);
+    if (EFI_ERROR (Status) || ReadSize == 0) {
+      break;
+    }
+    if (Info->FileName[0] == L'.') {
+      continue;
+    }
+    if ((Info->Attribute & EFI_FILE_DIRECTORY) == 0) {
+      continue;
+    }
+
+    Slot = KblSlotFindOrAdd (Store, Info->FileName);
+    if (Slot != NULL) {
+      if (IsOs) {
+        Slot->HasOs = TRUE;
+      } else {
+        Slot->HasData = TRUE;
+      }
+    }
+  }
+
+  FreePool (Info);
+  Dir->Close (Dir);
+  return EFI_SUCCESS;
+}
+
+EFI_STATUS
+KblStoreFind (
+  OUT KBL_STORE  *Store
+  )
+{
+  EFI_STATUS                       Status;
+  EFI_HANDLE                       *Handles;
+  UINTN                            HandleCount;
+  UINTN                            Index;
+  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL   *Fs;
+  EFI_FILE_PROTOCOL                *Root;
+  KBL_STORE                        Candidate;
+
+  if (Store == NULL) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  ZeroMem (Store, sizeof (*Store));
+  Handles = NULL;
+  HandleCount = 0;
+
+  Status = gBS->LocateHandleBuffer (
+                  ByProtocol,
+                  &gEfiSimpleFileSystemProtocolGuid,
+                  NULL,
+                  &HandleCount,
+                  &Handles
+                  );
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  for (Index = 0; Index < HandleCount; Index++) {
+    Status = gBS->HandleProtocol (
+                    Handles[Index],
+                    &gEfiSimpleFileSystemProtocolGuid,
+                    (VOID **)&Fs
+                    );
+    if (EFI_ERROR (Status)) {
+      continue;
+    }
+
+    Status = Fs->OpenVolume (Fs, &Root);
+    if (EFI_ERROR (Status)) {
+      continue;
+    }
+
+    ZeroMem (&Candidate, sizeof (Candidate));
+    if (!EFI_ERROR (KblScanTopLevel (Root, L"OS", TRUE, &Candidate))) {
+      KblScanTopLevel (Root, L"DATA", FALSE, &Candidate);
+      Candidate.VolumeHandle = Handles[Index];
+      *Store = Candidate;
+      Root->Close (Root);
+      FreePool (Handles);
+      return EFI_SUCCESS;
+    }
+
+    Root->Close (Root);
+  }
+
+  FreePool (Handles);
+  return EFI_NOT_FOUND;
+}

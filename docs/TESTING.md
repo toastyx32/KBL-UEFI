@@ -71,7 +71,14 @@ Expected banner:
 KBL-UEFI - KernelBootloader-UEFI
 Version: 0.1.0-scaffold
 Store format: v0 (draft)
+
+KBL Store: 2 slot(s)
+  demo-a (OS: yes, DATA: yes)
+  demo-b (OS: yes, DATA: no)
 ```
+
+The QEMU scripts create a demo store (a second virtual FAT drive) with `OS/demo-a`,
+`DATA/demo-a` and `OS/demo-b`, so slot enumeration is exercised on every boot.
 
 ## Golden images
 

@@ -1,0 +1,27 @@
+## @file
+# KBL Store discovery library.
+#
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = KblStore
+  FILE_GUID      = 8e2b6f41-0c7a-4d95-b3e1-5a9f2d8c6b07
+  MODULE_TYPE    = UEFI_APPLICATION
+  VERSION_STRING = 0.1
+  LIBRARY_CLASS  = KblStore
+
+[Sources]
+  KblStore.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  KblPkg/KblPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  MemoryAllocationLib
+  UefiBootServicesTableLib

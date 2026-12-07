@@ -17,6 +17,9 @@
   ##  KBL core model: slot identity, validation, version information.
   KblCore|Include/Library/KblCore.h
 
+  ##  KBL Store discovery and slot enumeration.
+  KblStore|Include/Library/KblStore.h
+
 [Guids]
   ##  KBL store root directory marker (planned).
   gKblStoreRootGuid = { 0x9a3c2f7e, 0x1b4d, 0x4c8e, { 0x8f, 0x2a, 0x6d, 0x1e, 0x5b, 0x9c, 0x0a, 0x73 } }

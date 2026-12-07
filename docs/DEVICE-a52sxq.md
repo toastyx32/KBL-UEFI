@@ -11,7 +11,7 @@ First KBL-UEFI target. Later devices are ported only after this one boots.
 | Models | SM-A528B family (region variants) | LineageOS/PixelExperience wikis |
 | Storage | **128 GB model** | user |
 | Slots | **single slot, no A/B** | user |
-| Bootloader | **unlocked**, Knox efuse **tripped** | user |
+| Bootloader | **unlocked**, Knox efuse **tripped**, Knox Guard **off**, vbmeta/AVB **disabled** | user |
 | Firmware analysed | `A528BXXSBGYI3` (One UI, Android 14) | AP tar in `~/Downloads` |
 | Kernel | `5.4.254-qgki-28575149-abA528BXXSBGYI3` | boot.img strings |
 | Boot image header | **v3**, page size 4096 | `kblctl boot info` on stock boot.img |
@@ -147,7 +147,10 @@ Done from the host (this document):
 - [x] `/data` fstab location discovered.
 - [x] Kernel built-in loop/dm/ext4/f2fs indicated by the vendor defconfig.
 - [x] Bootloader unlocked and Knox efuse tripped (user).
-- [x] Storage variant: 128 GB model (user); exact `userdata` size still from GPT.
+- [x] Knox Guard off (user).
+- [x] vbmeta verification/verity disabled - standard for an unlocked bootloader (user).
+- [x] Storage variant: 128 GB model (user); `userdata` is > 90 GB. Exact size is read
+      dynamically at install time - never hardcode it (the 256 GB model is larger).
 - [x] TWRP baseline identified: <https://github.com/TeamWin/android_device_samsung_a52sxq>
       (mirror: <https://github.com/salvogiangri/android_device_samsung_a52sxq>, branch
       `android-12.1`; kernel source `salvogiangri/android_kernel_samsung_sm7325`, branch
@@ -161,9 +164,21 @@ Still needs the device (user):
       bricked; downloading it *before* flashing is still strongly recommended.
 - [ ] Download-mode access and Odin/Heimdall flashing verified.
 - [ ] GPT/PIT dump and real partition sizes (verify the inferred ones).
-- [ ] `userdata` size / free space (128 GB model; GPT value needed).
-- [ ] `vbmeta` state (verity/verification) and whether AVB is enforcing.
+- [ ] `userdata` size is measured at install time (> 90 GB on the 128 GB model; larger on 256 GB).
 - [ ] Whether `boot` is the only KBL write target (`init_boot` is not in the GPT list).
+
+> Universal rule for unlocked devices: AVB off, no Knox Guard, userdata size varies per phone.
+> The installer must detect these at runtime and never assume them.
+
+## Universal assumptions for unlocked devices
+
+Anyone with an unlocked bootloader has:
+
+- AVB/vbmeta verification disabled (or must disable it),
+- no Knox Guard enforcement,
+- a `userdata` partition whose size depends on the model.
+
+So the installer checks all three at runtime, and KBL never hardcodes `userdata` size.
 
 ## Safety rules
 

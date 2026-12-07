@@ -14,3 +14,6 @@ EDK2 `ArmVirtQemu` and point `AAVMF_CODE`/`AAVMF_VARS` at it.
 
 Both scripts take the UEFI application as the first argument (default
 `out/KblApp.efi`) and build a throwaway ESP directory for QEMU's virtual FAT.
+An optional second argument sets the KBL Store directory (default: a generated
+demo store with `OS/demo-a`, `DATA/demo-a`, `OS/demo-b`), attached as a second
+virtual FAT drive.
