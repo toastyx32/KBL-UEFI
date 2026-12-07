@@ -8,11 +8,15 @@ display_name = "Samsung Galaxy A52s 5G"
 model_family = "SM-A528B"              # region variants exist
 soc = "sm7325"
 arch = "aarch64"
+storage_gb = 128
 single_slot = true                    # VERIFIED: no A/B (user)
 bootloader = "samsung-download-mode"   # Odin/Heimdall; no fastboot assumed
+bootloader_unlocked = true            # user
+knox_efuse_tripped = true             # user
 exception_level = 1                   # KBL runs at EL1 (user)
 hypervisor = "qhee"                   # user confirmed; Gunyah ruled out
 boot_header_version = 3               # VERIFIED from stock boot.img
+twrp_device_tree = "https://github.com/TeamWin/android_device_samsung_a52sxq"
 
 [boot]
 page_size = 4096                      # VERIFIED
@@ -42,6 +46,7 @@ allow_gunyah = false
 single_core_uefi = true
 touch_hyp = false                     # QHEE/EL2 is off limits
 write_boot_only = true
+emulator_first = true                 # no flashing until KBL runs in QEMU/Cuttlefish
 
 [limits]
 # Measure and fill these in M0/M1:

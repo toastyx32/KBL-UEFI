@@ -14,6 +14,16 @@
 > The host is x86_64, so KVM accelerates only x86_64 guests. AArch64 runs under TCG here.
 > Native AArch64 KVM requires an AArch64 host or CI runner.
 
+## Host status (2026-12-07)
+
+`qemu-system-*` is **not installed** and the host has no passwordless sudo. Available without
+root: `clang`/`ld.lld` (AArch64 cross-compilation), `meson`, `ninja`, `pkg-config`, glib and pixman
+development files. Plan: build QEMU from source into `~/.local/qemu` (aarch64-softmmu and
+x86_64-softmmu targets). `/usr/share/OVMF/x64` is already present for the x86_64/KVM tests; an
+AAVMF/`QEMU_EFI.fd` for AArch64 must be obtained or built from EDK2's `ArmVirtQemu`.
+
+Nothing is flashed to the device until KBL boots in the emulator (user requirement).
+
 ## Commands (planned)
 
 ```bash

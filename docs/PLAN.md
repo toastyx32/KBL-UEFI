@@ -335,13 +335,16 @@ Device testing procedure:
 
 ### M0 — Feasibility gate (A52sxq)
 1. Confirm bootloader unlock policy, KG state, download mode, Odin/Heimdall availability.
-2. Confirm the platform's hypervisor is not Gunyah (project exclusion). If it is, retarget.
-3. Dump partitions; confirm boot header v3, boot partition size, A/B layout.
+   *Unlocked + Knox tripped confirmed by user; KG state pending.*
+2. Confirm the platform's hypervisor is not Gunyah (project exclusion). *Confirmed by user:
+   QHEE. KBL runs at EL1.*
+3. Dump partitions; confirm boot header v3, boot partition size, A/B layout. *v3 and sizes
+   confirmed from the AP firmware; no A/B; GPT dump still needed for `userdata`.*
 4. Determine whether EDK2 can be brought up on this Samsung/Qualcomm bootloader at all.
    *(edk2-msm historically warns against Samsung ports; this is the biggest risk.)*
 5. Verify an unbrick path (Odin full stock firmware) before any write.
-6. **Gate:** a UEFI payload boots from `boot` on the device (or a documented decision to use the
-   Linux-stub fallback / another first device).
+6. **Gate:** KBL boots in the emulator (QEMU/Cuttlefish) and a UEFI payload boots from
+   `boot` on the device only after that.
 
 ### M1 — Repo and tooling
 7. Repo, licenses, submodules, CI.

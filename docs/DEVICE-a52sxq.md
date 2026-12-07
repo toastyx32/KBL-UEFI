@@ -9,7 +9,9 @@ First KBL-UEFI target. Later devices are ported only after this one boots.
 | SoC | Qualcomm Snapdragon 778G 5G (SM7325) | device tree / kernel |
 | Codename | `a52sxq` | Samsung kernel |
 | Models | SM-A528B family (region variants) | LineageOS/PixelExperience wikis |
+| Storage | **128 GB model** | user |
 | Slots | **single slot, no A/B** | user |
+| Bootloader | **unlocked**, Knox efuse **tripped** | user |
 | Firmware analysed | `A528BXXSBGYI3` (One UI, Android 14) | AP tar in `~/Downloads` |
 | Kernel | `5.4.254-qgki-28575149-abA528BXXSBGYI3` | boot.img strings |
 | Boot image header | **v3**, page size 4096 | `kblctl boot info` on stock boot.img |
@@ -144,21 +146,29 @@ Done from the host (this document):
 - [x] EL1 execution requirement and hypervisor policy written down.
 - [x] `/data` fstab location discovered.
 - [x] Kernel built-in loop/dm/ext4/f2fs indicated by the vendor defconfig.
+- [x] Bootloader unlocked and Knox efuse tripped (user).
+- [x] Storage variant: 128 GB model (user); exact `userdata` size still from GPT.
+- [x] TWRP baseline identified: <https://github.com/TeamWin/android_device_samsung_a52sxq>
+      (mirror: <https://github.com/salvogiangri/android_device_samsung_a52sxq>, branch
+      `android-12.1`; kernel source `salvogiangri/android_kernel_samsung_sm7325`, branch
+      `twrp-12.1`). Simon1511's LineageOS trees are a second reference.
 
 Still needs the device (user):
 
-- [ ] Bootloader unlock state, KG state, Knox warranty state.
+- [ ] Bootloader unlock state, KG state, Knox warranty state. **Unlocked + Knox tripped confirmed by user; KG state still to check.**
 - [ ] **Full** stock firmware for Odin restore (AP + BL + CP + CSC/HOME_CSC + USERDATA).
-      Currently only the AP tar is on the host. Without BL/CP/CSC an unbrick is not guaranteed.
+      Currently only the AP tar is on the host. The user accepts downloading it if the device is
+      bricked; downloading it *before* flashing is still strongly recommended.
 - [ ] Download-mode access and Odin/Heimdall flashing verified.
 - [ ] GPT/PIT dump and real partition sizes (verify the inferred ones).
-- [ ] `userdata` size / free space.
+- [ ] `userdata` size / free space (128 GB model; GPT value needed).
 - [ ] `vbmeta` state (verity/verification) and whether AVB is enforcing.
-- [ ] TWRP device tree baseline for `a52sxq`.
 - [ ] Whether `boot` is the only KBL write target (`init_boot` is not in the GPT list).
 
 ## Safety rules
 
+- **Emulator first.** Nothing is flashed until KBL boots and runs in the emulator
+  (QEMU/Cuttlefish). This is a hard requirement from the user.
 - Never flash both slots (there is only one).
 - Keep a stock `boot.img` and full firmware outside the device.
 - First device test is a non-Android test kernel.
