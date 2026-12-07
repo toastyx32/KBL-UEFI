@@ -1,0 +1,235 @@
+/** @file
+  Software framebuffer renderer (GOP based, CPU only).
+
+  All drawing goes into a RAM back buffer; KblUiPresent() copies it to the
+  video memory with GOP Blt. No GPU acceleration is used or needed.
+
+  SPDX-License-Identifier: BSD-2-Clause-Patent
+**/
+
+#include <Uefi.h>
+#include <Protocol/GraphicsOutput.h>
+#include <Library/BaseLib.h>
+#include <Library/BaseMemoryLib.h>
+#include <Library/MemoryAllocationLib.h>
+#include <Library/UefiBootServicesTableLib.h>
+#include <Library/KblUi.h>
+#include "KblUiFont.h"
+
+STATIC
+UINT32
+KblUiPackComponent (
+  IN UINT8   Value,
+  IN UINT32  Mask
+  )
+{
+  UINT32  Shift;
+  UINT32  Bits;
+
+  if (Mask == 0) {
+    return 0;
+  }
+  Shift = (UINT32)LowBitSet32 (Mask);
+  Bits  = (UINT32)(HighBitSet32 (Mask) - (INTN)Shift + 1);
+  if (Bits > 8) {
+    Bits = 8;
+  }
+  return ((UINT32)Value >> (8 - Bits)) << Shift;
+}
+
+STATIC
+UINT32
+KblUiPackPixel (
+  IN KBL_UI  *Ui,
+  IN UINT32  Rgb
+  )
+{
+  UINT8  R;
+  UINT8  G;
+  UINT8  B;
+
+  R = (UINT8)((Rgb >> 16) & 0xFF);
+  G = (UINT8)((Rgb >> 8) & 0xFF);
+  B = (UINT8)(Rgb & 0xFF);
+
+  switch (Ui->Gop->Mode->Info->PixelFormat) {
+    case PixelRedGreenBlueReserved8BitPerColor:
+      // Memory order R,G,B -> little-endian value B<<16 | G<<8 | R
+      return ((UINT32)B << 16) | ((UINT32)G << 8) | R;
+    case PixelBlueGreenRedReserved8BitPerColor:
+      // Memory order B,G,R -> little-endian value R<<16 | G<<8 | B
+      return ((UINT32)R << 16) | ((UINT32)G << 8) | B;
+    case PixelBitMask:
+      return KblUiPackComponent (R, Ui->Gop->Mode->Info->PixelInformation.RedMask)
+             | KblUiPackComponent (G, Ui->Gop->Mode->Info->PixelInformation.GreenMask)
+             | KblUiPackComponent (B, Ui->Gop->Mode->Info->PixelInformation.BlueMask);
+    default:
+      return Rgb;
+  }
+}
+
+EFI_STATUS
+KblUiInit (
+  OUT KBL_UI  *Ui
+  )
+{
+  EFI_STATUS                    Status;
+  EFI_GRAPHICS_OUTPUT_PROTOCOL  *Gop;
+
+  if (Ui == NULL) {
+    return EFI_INVALID_PARAMETER;
+  }
+  ZeroMem (Ui, sizeof (*Ui));
+
+  Status = gBS->LocateProtocol (&gEfiGraphicsOutputProtocolGuid, NULL, (VOID **)&Gop);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Ui->Gop    = Gop;
+  Ui->Width  = Gop->Mode->Info->HorizontalResolution;
+  Ui->Height = Gop->Mode->Info->VerticalResolution;
+  Ui->Scale  = Ui->Width / 360;
+  if (Ui->Scale < 2) {
+    Ui->Scale = 2;
+  }
+  if (Ui->Scale > 4) {
+    Ui->Scale = 4;
+  }
+
+  Ui->BackBuffer = AllocatePool (Ui->Width * Ui->Height * sizeof (UINT32));
+  if (Ui->BackBuffer == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  Ui->Ready = TRUE;
+  return EFI_SUCCESS;
+}
+
+VOID
+KblUiShutdown (
+  IN OUT KBL_UI  *Ui
+  )
+{
+  if (Ui == NULL) {
+    return;
+  }
+  if (Ui->BackBuffer != NULL) {
+    FreePool (Ui->BackBuffer);
+    Ui->BackBuffer = NULL;
+  }
+  Ui->Ready = FALSE;
+}
+
+VOID
+KblUiClear (
+  IN OUT KBL_UI  *Ui,
+  IN     UINT32  Rgb
+  )
+{
+  KblUiFillRect (Ui, 0, 0, Ui->Width, Ui->Height, Rgb);
+}
+
+VOID
+KblUiFillRect (
+  IN OUT KBL_UI  *Ui,
+  IN     UINTN   X,
+  IN     UINTN   Y,
+  IN     UINTN   Width,
+  IN     UINTN   Height,
+  IN     UINT32  Rgb
+  )
+{
+  UINT32  Pixel;
+  UINTN   Row;
+  UINTN   Col;
+
+  if (Ui == NULL || Ui->BackBuffer == NULL || Width == 0 || Height == 0) {
+    return;
+  }
+  if (X >= Ui->Width || Y >= Ui->Height) {
+    return;
+  }
+  if (X + Width > Ui->Width) {
+    Width = Ui->Width - X;
+  }
+  if (Y + Height > Ui->Height) {
+    Height = Ui->Height - Y;
+  }
+
+  Pixel = KblUiPackPixel (Ui, Rgb);
+  for (Row = 0; Row < Height; Row++) {
+    UINT32 *Line = Ui->BackBuffer + (Y + Row) * Ui->Width + X;
+    for (Col = 0; Col < Width; Col++) {
+      Line[Col] = Pixel;
+    }
+  }
+}
+
+VOID
+KblUiDrawText (
+  IN OUT KBL_UI       *Ui,
+  IN     UINTN        X,
+  IN     UINTN        Y,
+  IN     UINTN        Scale,
+  IN     CONST CHAR16 *Text,
+  IN     UINT32       Rgb
+  )
+{
+  CONST UINT8  *Glyph;
+  UINTN        Row;
+  UINTN        Col;
+  UINTN        Cursor;
+
+  if (Ui == NULL || Text == NULL || Scale == 0) {
+    return;
+  }
+
+  Cursor = X;
+  while (*Text != L'\0') {
+    Glyph = KblFontGlyph ((CHAR8)(*Text & 0x7F));
+    for (Row = 0; Row < 8; Row++) {
+      for (Col = 0; Col < 8; Col++) {
+        if ((Glyph[Row] & (1U << Col)) != 0) {
+          KblUiFillRect (Ui, Cursor + Col * Scale, Y + Row * Scale, Scale, Scale, Rgb);
+        }
+      }
+    }
+    Cursor += 8 * Scale;
+    Text++;
+  }
+}
+
+UINTN
+KblUiTextWidth (
+  IN CONST CHAR16  *Text,
+  IN UINTN         Scale
+  )
+{
+  if (Text == NULL) {
+    return 0;
+  }
+  return StrLen (Text) * 8 * Scale;
+}
+
+VOID
+KblUiPresent (
+  IN OUT KBL_UI  *Ui
+  )
+{
+  if (Ui == NULL || !Ui->Ready) {
+    return;
+  }
+  Ui->Gop->Blt (
+              Ui->Gop,
+              (EFI_GRAPHICS_OUTPUT_BLT_PIXEL *)Ui->BackBuffer,
+              EfiBltBufferToVideo,
+              0,
+              0,
+              0,
+              0,
+              Ui->Width,
+              Ui->Height,
+              Ui->Width * sizeof (UINT32)
+              );
+}

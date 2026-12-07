@@ -18,7 +18,7 @@ WORK=${WORK:-$ROOT/out/qemu-x64}
 STORE=${2:-$WORK/store}
 rm -rf "$WORK"
 mkdir -p "$WORK/esp/EFI/BOOT"
-mkdir -p "$STORE/OS/demo-a" "$STORE/DATA/demo-a" "$STORE/OS/demo-b"
+"$ROOT/tests/qemu/make-store.sh" "$STORE"
 cp "$APP" "$WORK/esp/EFI/BOOT/BOOTX64.EFI"
 cp "$OVMF_VARS" "$WORK/OVMF_VARS.fd"
 

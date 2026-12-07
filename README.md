@@ -4,9 +4,11 @@
 `boot.img` in place of the Android kernel, keeps every operating system and every per-OS data image
 on the existing `userdata` partition, and never repartitions the device.
 
-> Status: **scaffold**. `KblApp.efi` builds for AArch64/X64 and boots in QEMU (AArch64 + AAVMF
-> under TCG, x86_64 + OVMF under KVM). The store, menu, handoff and recovery are not implemented
-> yet. The master plan is [`docs/PLAN.md`](docs/PLAN.md).
+> Status: **M2 scaffold**. `KblApp` builds for AArch64/X64, boots in QEMU (AArch64 + AAVMF under
+> TCG, x86_64 + OVMF under KVM), parses boot/vendor_boot v3/v4, renders a Limine-style menu
+> (VOL UP/DN + POWER, confirmation dialog) and validates the arm64 kernel handoff at EL1. The
+> actual jump and the recovery integration are not implemented yet. See
+> [`docs/PLAN.md`](docs/PLAN.md) and [`docs/HYPERVISOR-QHEE.md`](docs/HYPERVISOR-QHEE.md).
 
 ## The idea
 

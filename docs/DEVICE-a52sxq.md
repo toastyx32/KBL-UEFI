@@ -32,7 +32,8 @@ into QHEE, and QHEE drops to EL1 into ABL. This is the standard Qualcomm QHEE fl
 description: <https://jaseg.de/blog/kvm-on-qualcomm-arduino-uno-q>).
 
 The `hyp` GPT partition, the `hyp@80000000` reserved-memory node (6 MiB, `no-map`), the
-`HYP_CMA` ion heap and `qcom,hyplog-enabled` are all part of this.
+`HYP_CMA` ion heap and `qcom,hyplog-enabled` are all part of this. Full compliance rules
+and the kernel-init crash analysis: [`HYPERVISOR-QHEE.md`](HYPERVISOR-QHEE.md).
 
 ## Binding hypervisor policy
 

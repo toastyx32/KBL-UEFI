@@ -28,3 +28,7 @@
   BaseLib
   KblCore
   KblStore
+  KblBootImage
+  KblUi
+  KblInput
+  KblLinuxLoader

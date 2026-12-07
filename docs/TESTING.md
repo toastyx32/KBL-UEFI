@@ -80,6 +80,17 @@ KBL Store: 2 slot(s)
 The QEMU scripts create a demo store (a second virtual FAT drive) with `OS/demo-a`,
 `DATA/demo-a` and `OS/demo-b`, so slot enumeration is exercised on every boot.
 
+## Menu screenshots and navigation test
+
+```bash
+tests/qemu/screenshot.sh aarch64   # QEMU aarch64 + AAVMF, TCG, virtio-gpu/keyboard
+tests/qemu/screenshot.sh x64       # QEMU x86_64 + OVMF, KVM, USB keyboard
+```
+
+The harness drives the menu over QMP (`send-key`), verifies serial markers
+(`KBL: confirm`, `KBL: boot requested`, `KBL: cancel`) and writes
+`docs/screenshots/<arch>/01-menu.png ... 06-back-to-menu.png`.
+
 ## Golden images
 
 `tests/images/` will contain small synthetic stores (a few MiB) built by `kblctl`:

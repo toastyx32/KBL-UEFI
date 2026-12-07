@@ -1,0 +1,31 @@
+## @file
+# Software framebuffer renderer.
+#
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = KblUi
+  FILE_GUID      = 5b1c9e30-2d47-4f68-a0b3-8c6e1d5a9f24
+  MODULE_TYPE    = UEFI_APPLICATION
+  VERSION_STRING = 0.1
+  LIBRARY_CLASS  = KblUi
+
+[Sources]
+  KblUi.c
+  KblUiFont.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  KblPkg/KblPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  MemoryAllocationLib
+  UefiBootServicesTableLib
+
+[Protocols]
+  gEfiGraphicsOutputProtocolGuid

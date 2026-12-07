@@ -18,13 +18,14 @@ WORK=${WORK:-$ROOT/out/qemu-a64}
 STORE=${2:-$WORK/store}
 rm -rf "$WORK"
 mkdir -p "$WORK/esp/EFI/BOOT"
-mkdir -p "$STORE/OS/demo-a" "$STORE/DATA/demo-a" "$STORE/OS/demo-b"
+"$ROOT/tests/qemu/make-store.sh" "$STORE"
 cp "$APP" "$WORK/esp/EFI/BOOT/BOOTAA64.EFI"
 cp "$AAVMF_VARS" "$WORK/AAVMF_VARS.fd"
 
 # TCG only: this host is x86_64 and KVM cannot accelerate an AArch64 guest.
 exec "$QEMU" \
   -machine virt -cpu max -m 2G -smp 1 \
+  -device virtio-gpu-pci \
   -drive if=pflash,format=raw,readonly=on,file="$AAVMF_CODE" \
   -drive if=pflash,format=raw,file="$WORK/AAVMF_VARS.fd" \
   -drive file="fat:rw:$WORK/esp",format=raw \

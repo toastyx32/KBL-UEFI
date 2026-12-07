@@ -159,3 +159,103 @@ KblStoreFind (
   FreePool (Handles);
   return EFI_NOT_FOUND;
 }
+
+EFI_STATUS
+KblStoreReadFile (
+  IN  KBL_STORE     *Store,
+  IN  CONST CHAR16  *Path,
+  IN  UINTN         MaxSize,
+  OUT VOID          **Buffer,
+  OUT UINTN         *Size
+  )
+{
+  EFI_STATUS                       Status;
+  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL   *Fs;
+  EFI_FILE_PROTOCOL                *Root;
+  EFI_FILE_PROTOCOL                *File;
+  EFI_FILE_INFO                    *Info;
+  UINTN                            InfoSize;
+  UINTN                            FileSize;
+  UINTN                            Total;
+  UINTN                            ReadSize;
+  VOID                             *Data;
+
+  if (Store == NULL || Path == NULL || Buffer == NULL || Size == NULL || MaxSize == 0) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  *Buffer = NULL;
+  *Size   = 0;
+
+  Status = gBS->HandleProtocol (
+                  Store->VolumeHandle,
+                  &gEfiSimpleFileSystemProtocolGuid,
+                  (VOID **)&Fs
+                  );
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = Fs->OpenVolume (Fs, &Root);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = Root->Open (Root, &File, (CHAR16 *)Path, EFI_FILE_MODE_READ, 0);
+  if (EFI_ERROR (Status)) {
+    Root->Close (Root);
+    return Status;
+  }
+
+  InfoSize = SIZE_OF_EFI_FILE_INFO + 256 * sizeof (CHAR16);
+  Info = AllocatePool (InfoSize);
+  if (Info == NULL) {
+    File->Close (File);
+    Root->Close (Root);
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  Status = File->GetInfo (File, &gEfiFileInfoGuid, &InfoSize, Info);
+  if (EFI_ERROR (Status)) {
+    FreePool (Info);
+    File->Close (File);
+    Root->Close (Root);
+    return Status;
+  }
+
+  FileSize = (UINTN)Info->FileSize;
+  FreePool (Info);
+
+  if (FileSize > MaxSize) {
+    FileSize = MaxSize;
+  }
+
+  Data = AllocatePool (FileSize);
+  if (Data == NULL) {
+    File->Close (File);
+    Root->Close (Root);
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  Total = 0;
+  while (Total < FileSize) {
+    ReadSize = FileSize - Total;
+    Status = File->Read (File, &ReadSize, (UINT8 *)Data + Total);
+    if (EFI_ERROR (Status) || ReadSize == 0) {
+      break;
+    }
+    Total += ReadSize;
+  }
+
+  File->Close (File);
+  Root->Close (Root);
+
+  if (EFI_ERROR (Status)) {
+    FreePool (Data);
+    return Status;
+  }
+
+  *Buffer = Data;
+  *Size   = Total;
+  return EFI_SUCCESS;
+}

@@ -1,0 +1,25 @@
+## @file
+# arm64 Linux kernel handoff scaffold.
+#
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = KblLinuxLoader
+  FILE_GUID      = 7e4a2c91-3b58-4d06-a7f2-9c1e5b8d0a36
+  MODULE_TYPE    = UEFI_APPLICATION
+  VERSION_STRING = 0.1
+  LIBRARY_CLASS  = KblLinuxLoader
+
+[Sources]
+  KblLinuxLoader.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  KblPkg/KblPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib

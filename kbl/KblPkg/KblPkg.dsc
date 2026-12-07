@@ -32,8 +32,16 @@
   UefiLib|MdePkg/Library/UefiLib/UefiLib.inf
   KblCore|KblPkg/Library/KblCore/KblCore.inf
   KblStore|KblPkg/Library/KblStore/KblStore.inf
+  KblBootImage|KblPkg/Library/KblBootImage/KblBootImage.inf
+  KblUi|KblPkg/Library/KblUi/KblUi.inf
+  KblInput|KblPkg/Library/KblInput/KblInput.inf
+  KblLinuxLoader|KblPkg/Library/KblLinuxLoader/KblLinuxLoader.inf
 
 [Components]
   KblPkg/Application/KblApp/KblApp.inf
   KblPkg/Library/KblCore/KblCore.inf
   KblPkg/Library/KblStore/KblStore.inf
+  KblPkg/Library/KblBootImage/KblBootImage.inf
+  KblPkg/Library/KblUi/KblUi.inf
+  KblPkg/Library/KblInput/KblInput.inf
+  KblPkg/Library/KblLinuxLoader/KblLinuxLoader.inf

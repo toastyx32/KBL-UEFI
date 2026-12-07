@@ -25,3 +25,9 @@
   DebugLib
   MemoryAllocationLib
   UefiBootServicesTableLib
+
+[Guids]
+  gEfiFileInfoGuid
+
+[Protocols]
+  gEfiSimpleFileSystemProtocolGuid

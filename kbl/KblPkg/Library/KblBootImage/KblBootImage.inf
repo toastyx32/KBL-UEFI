@@ -1,0 +1,25 @@
+## @file
+# Android boot image / vendor_boot parser.
+#
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = KblBootImage
+  FILE_GUID      = 3c9d1f78-4a26-4b8e-9c15-6e0a7d2f8b43
+  MODULE_TYPE    = UEFI_APPLICATION
+  VERSION_STRING = 0.1
+  LIBRARY_CLASS  = KblBootImage
+
+[Sources]
+  KblBootImage.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  KblPkg/KblPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib

@@ -39,4 +39,25 @@ KblStoreFind (
   OUT KBL_STORE  *Store
   );
 
+/**
+  Read a file from the store volume, up to MaxSize bytes.
+
+  @param[in]  Store    Store returned by KblStoreFind().
+  @param[in]  Path     UEFI path relative to the volume root, e.g. L"OS\\demo-a\\boot.img".
+  @param[in]  MaxSize  Hard cap; larger files are read only up to this many bytes.
+  @param[out] Buffer   Allocated buffer (FreePool by the caller).
+  @param[out] Size     Bytes actually read.
+
+  @retval EFI_NOT_FOUND          The file does not exist.
+  @retval EFI_BUFFER_TOO_SMALL   MaxSize is 0.
+**/
+EFI_STATUS
+KblStoreReadFile (
+  IN  KBL_STORE     *Store,
+  IN  CONST CHAR16  *Path,
+  IN  UINTN         MaxSize,
+  OUT VOID          **Buffer,
+  OUT UINTN         *Size
+  );
+
 #endif // KBL_STORE_H_
