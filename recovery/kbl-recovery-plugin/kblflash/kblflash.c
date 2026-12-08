@@ -316,17 +316,24 @@ access (
   KBL_RESOLVE_OR_FAIL (Path, Resolved, RealAccess (Path, Mode));
 }
 
+#if defined (__BIONIC__)
+#define KBL_IOCTL_REQUEST  int
+__attribute__ ((overloadable))
+#else
+#define KBL_IOCTL_REQUEST  unsigned long
+#endif
 int
 ioctl (
-  int           Fd,
-  unsigned long Request,
+  int                Fd,
+  KBL_IOCTL_REQUEST  Request,
   ...
   )
 {
-  static int (*RealIoctl) (int, unsigned long, ...);
+  static int (*RealIoctl) (int, KBL_IOCTL_REQUEST, ...);
   struct stat  St;
   void         *Arg;
   va_list      Args;
+  unsigned long Req;
 
   if (RealIoctl == NULL) {
     RealIoctl = dlsym (RTLD_NEXT, "ioctl");
@@ -336,12 +343,15 @@ ioctl (
   Arg = va_arg (Args, void *);
   va_end (Args);
 
+  // Bionic declares the request as int; compare as a 32-bit unsigned value.
+  Req = (unsigned long)(unsigned int)Request;
+
   // Only fake block ioctls for redirected regular files; real block devices
   // pass through untouched.
-  if ((Request == BLKGETSIZE64 || Request == BLKGETSIZE || Request == BLKSSZGET) &&
+  if ((Req == BLKGETSIZE64 || Req == BLKGETSIZE || Req == BLKSSZGET) &&
       fstat (Fd, &St) == 0 && S_ISREG (St.st_mode))
   {
-    switch (Request) {
+    switch (Req) {
       case BLKGETSIZE64:
         *(uint64_t *)Arg = (uint64_t)St.st_size;
         return 0;

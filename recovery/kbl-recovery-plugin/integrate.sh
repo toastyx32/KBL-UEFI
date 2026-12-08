@@ -57,9 +57,15 @@ else
   echo "hook already present in $RC"
 fi
 
-if ! grep -q 'libkblflash' "$DEVICE_DIR/device.mk" 2>/dev/null; then
-  printf '\n# KBL recovery helpers\nPRODUCT_PACKAGES += libkblflash\n' >> "$DEVICE_DIR/device.mk"
-  echo "PRODUCT_PACKAGES += libkblflash"
+if ! grep -q 'TARGET_RECOVERY_DEVICE_MODULES += libkblflash' "$DEVICE_DIR/device.mk" 2>/dev/null; then
+  cat >> "$DEVICE_DIR/device.mk" <<'EOF'
+
+# KBL recovery helpers
+PRODUCT_PACKAGES += libkblflash
+TARGET_RECOVERY_DEVICE_MODULES += libkblflash
+RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libkblflash.so
+EOF
+  echo "libkblflash added to PRODUCT_PACKAGES and the recovery ramdisk"
 fi
 
 echo "done"

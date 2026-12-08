@@ -46,6 +46,11 @@ This applies the dark-gray theme patch, installs `libkblflash` into the device
 tree, adds `kbl-recovery-init.sh` to the recovery ramdisk, appends the
 `init.recovery.qcom.rc` hook and adds `PRODUCT_PACKAGES += libkblflash`.
 
+Note: a library only reaches the *recovery ramdisk* through
+`TARGET_RECOVERY_DEVICE_MODULES` + `RECOVERY_LIBRARY_SOURCE_FILES` (the same way
+the device tree handles `libion`); `PRODUCT_PACKAGES` alone only puts it in the
+system image. `integrate.sh` adds both.
+
 ## Build
 
 ```bash
