@@ -1,0 +1,57 @@
+diff --git a/gui/theme/portrait_hdpi/splash.xml b/gui/theme/portrait_hdpi/splash.xml
+index f793afa..6b25737 100644
+--- a/gui/theme/portrait_hdpi/splash.xml
++++ b/gui/theme/portrait_hdpi/splash.xml
+@@ -17,9 +17,9 @@
+ 	<variables>
+ 		<variable name="screen_width" value="1080"/>
+ 		<variable name="screen_height" value="1920"/>
+-		<variable name="background_color" value="#222222"/>
+-		<variable name="header_color" value="#555555"/>
+-		<variable name="accent_color" value="#0090CA"/>
++		<variable name="background_color" value="#1E1E1E"/>
++		<variable name="header_color" value="#2A2A2A"/>
++		<variable name="accent_color" value="#8A8A8A"/>
+ 	</variables>
+ 
+ 	<pages>
+diff --git a/gui/theme/portrait_hdpi/ui.xml b/gui/theme/portrait_hdpi/ui.xml
+index 104c3f6..77f9a89 100755
+--- a/gui/theme/portrait_hdpi/ui.xml
++++ b/gui/theme/portrait_hdpi/ui.xml
+@@ -177,22 +177,22 @@
+ 		<variable name="navbar_btn_y" value="1856"/>
+ 		<variable name="keyboard_y" value="1149"/>
+ 		<variable name="keyboard_terminal_y" value="1053"/>
+-		<variable name="background_color" value="#1A1A1A"/>
+-		<variable name="accent_color" value="#0090CA"/>
+-		<variable name="accent_color_semitransparent" value="#0090CA30"/>
+-		<variable name="text_color" value="#EEEEEE"/>
+-		<variable name="text_button_color" value="#EEEEEE"/>
+-		<variable name="text_success_color" value="#76FF03"/>
+-		<variable name="text_fail_color" value="#FF0101"/>
+-		<variable name="highlight_color" value="#1A1A1A80"/>
+-		<variable name="caps_highlight_color" value="#22222280"/>
++		<variable name="background_color" value="#1E1E1E"/>
++		<variable name="accent_color" value="#8A8A8A"/>
++		<variable name="accent_color_semitransparent" value="#8A8A8A30"/>
++		<variable name="text_color" value="#D6D6D6"/>
++		<variable name="text_button_color" value="#D6D6D6"/>
++		<variable name="text_success_color" value="#8FBF7F"/>
++		<variable name="text_fail_color" value="#CF6679"/>
++		<variable name="highlight_color" value="#3A3A3A80"/>
++		<variable name="caps_highlight_color" value="#2A2A2A80"/>
+ 		<variable name="transparent" value="#00000000"/>
+ 		<variable name="semi_transparent" value="#00000099"/>
+ 		<variable name="warning" value="#F8F8A0"/>
+-		<variable name="error" value="#FF0101"/>
+-		<variable name="highlight" value="#0090CA"/>
+-		<variable name="fileselector_linecolor" value="#555555"/>
+-		<variable name="fileselector_highlight_color" value="#555555"/>
++		<variable name="error" value="#CF6679"/>
++		<variable name="highlight" value="#8A8A8A"/>
++		<variable name="fileselector_linecolor" value="#2A2A2A"/>
++		<variable name="fileselector_highlight_color" value="#2A2A2A"/>
+ 		<variable name="fileselector_separatorheight" value="2"/>
+ 		<variable name="fileselector_spacing" value="0"/>
+ 		<variable name="fileselector_install_height" value="1152"/>

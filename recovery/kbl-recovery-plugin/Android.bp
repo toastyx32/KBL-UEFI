@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Build the KBL recovery helpers inside the TWRP tree.
+//
+//   kbl-recovery-init.sh -> /system/bin/kbl-recovery-init.sh
+//   libkblflash.so       -> LD_PRELOAD fallback for raw block-device writes
+
+cc_library_shared {
+    name: "libkblflash",
+    srcs: ["kblflash/kblflash.c"],
+    shared_libs: ["libdl"],
+    cflags: ["-Wall", "-Wextra"],
+}
+
+cc_prebuilt_binary {
+    name: "kbl-recovery-init",
+    srcs: ["init/kbl-recovery-init.sh"],
+    stem: "kbl-recovery-init.sh",
+    installable: true,
+}
