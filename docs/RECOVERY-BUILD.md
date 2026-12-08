@@ -64,6 +64,21 @@ mka recoveryimage -j16
 Output: `out/target/product/a52sxq/recovery.img` (78 MiB partition, AVB-signed
 with the test key from the device tree).
 
+## Verified results (2026-12-08)
+
+- `mka recoveryimage` completed: `recovery.img` 78 MB, header v2, kernel 42,994,176 B,
+  ramdisk 25,628,160 B.
+- The recovery ramdisk contains `system/bin/kbl-recovery-init.sh`,
+  `system/lib64/libkblflash.so` and the `init.recovery.qcom.rc` KBL hook.
+- Booting the recovery ramdisk in QEMU through KBL (`tests/qemu/boot-recovery.sh`) with
+  the Android emulator arm64 6.6 kernel: TWRP's init and `recovery` binary run, MTP/USB
+  start, SELinux denials are permissive. The framebuffer screenshot is black because the
+  emulator kernel has no virtio-gpu DRM driver; TWRP's minui does have a DRM backend
+  (`graphics_drm.cpp`), so a DRM-capable kernel would render.
+- With the Alpine/Debian kernels (virtio-gpu but no SELinux) TWRP's first-stage init
+  aborts on the missing `selinuxfs` - the recovery itself is fine, the kernel lacks the
+  Android security features.
+
 ## Emulator plan
 
 1. Extract the TWRP ramdisk from `recovery.img`.

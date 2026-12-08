@@ -318,7 +318,6 @@ access (
 
 #if defined (__BIONIC__)
 #define KBL_IOCTL_REQUEST  int
-__attribute__ ((overloadable))
 #else
 #define KBL_IOCTL_REQUEST  unsigned long
 #endif
