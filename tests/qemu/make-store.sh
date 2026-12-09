@@ -8,7 +8,10 @@ STORE=${1:?usage: make-store.sh STORE_DIR}
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
-mkdir -p "$STORE/OS/demo-a" "$STORE/DATA/demo-a" "$STORE/OS/demo-b" "$STORE/OS/stock" "$STORE/KBL"
+mkdir -p "$STORE/OS/demo-a" "$STORE/DATA/demo-a" "$STORE/OS/demo-b" "$STORE/DATA/demo-b" "$STORE/OS/stock" "$STORE/DATA/stock" "$STORE/OS/nodata" "$STORE/KBL"
+: > "$STORE/DATA/demo-a/data.img"
+: > "$STORE/DATA/demo-b/data.img"
+: > "$STORE/DATA/stock/data.img"
 printf 'demo-a\n' > "$STORE/KBL/default"
 
 python3 - "$WORK" <<'PY'
@@ -38,6 +41,12 @@ mkbootimg --header_version 4 \
   --kernel "$WORK/kernel.bin" --ramdisk "$WORK/ramdisk.bin" \
   --cmdline "kbl.test=v4" \
   -o "$STORE/OS/demo-b/boot.img"
+
+# A slot without a data image: must be flagged as not bootable.
+mkbootimg --header_version 3 \
+  --kernel "$WORK/kernel.bin" --ramdisk "$WORK/ramdisk.bin" \
+  --cmdline "kbl.test=nodata" \
+  -o "$STORE/OS/nodata/boot.img"
 
 # A "stock Android" slot: normal super partition, boot.img backed up.
 mkbootimg --header_version 3 \

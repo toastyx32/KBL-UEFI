@@ -12,6 +12,7 @@ set -u
 STORE=${KBL_STORE:-/mnt/kbl}
 STOCK_BYNAME=${KBL_STOCK_BYNAME:-/run/kbl/stock/by-name}
 SLOTLIST=/tmp/kbl-menu-slots
+DATA_SIZE=${KBL_DATA_SIZE:-8G}
 
 say() { printf '%s\n' "$*"; }
 ask() { printf '%s' "$*"; read -r _answer; }
@@ -70,6 +71,22 @@ list_slots() {
 
 slot_name() { sed -n "${1}p" "$SLOTLIST" 2>/dev/null; }
 
+# Android needs /data, so every slot gets a data image.
+create_data_image() {
+  _name=$1
+  _img="$STORE/DATA/$_name/data.img"
+  if [ -f "$_img" ]; then
+    say "data image already exists"
+    return 0
+  fi
+  mkdir -p "$STORE/DATA/$_name"
+  say "creating $_name data image ($DATA_SIZE)..."
+  truncate -s "$DATA_SIZE" "$_img" 2>/dev/null || \
+    dd if=/dev/zero of="$_img" bs=1 count=0 seek="$DATA_SIZE" 2>/dev/null
+  mke2fs -t ext4 -F -q "$_img" >/dev/null 2>&1 || say "warning: mke2fs failed"
+  say "created $_img"
+}
+
 import_stock() {
   if [ ! -e "$STOCK_BYNAME/boot" ]; then
     say "stock boot device not available at $STOCK_BYNAME/boot"
@@ -79,6 +96,7 @@ import_stock() {
   say "copying stock boot.img (this can take a while)..."
   dd if="$STOCK_BYNAME/boot" of="$STORE/OS/stock/boot.img" bs=1M 2>/dev/null || return 1
   tag_stock "$STORE/OS/stock/boot.img" || return 1
+  create_data_image stock
   say "stock Android slot ready: boots the stock kernel/ramdisk with the real super partition"
 }
 
@@ -92,6 +110,7 @@ slot_actions() {
     say "  3) Wipe this slot's data image"
     say "  4) Show boot.img cmdline"
     say "  5) Tag boot.img as stock-super"
+    say "  6) Create data image (Android needs /data)"
     say "  0) Back"
     ask "Choice: "
     case "$_answer" in
@@ -124,6 +143,9 @@ slot_actions() {
         ;;
       5)
         [ -f "$STORE/OS/$_name/boot.img" ] && tag_stock "$STORE/OS/$_name/boot.img"
+        ;;
+      6)
+        create_data_image "$_name"
         ;;
       0|"") return 0 ;;
       *) say "unknown choice" ;;

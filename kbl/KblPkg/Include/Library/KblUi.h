@@ -12,6 +12,10 @@
 
 #define KBL_COLOR_RGB(r, g, b)  (((UINT32)(r) << 16) | ((UINT32)(g) << 8) | (UINT32)(b))
 
+// rEFInd-derived Liberation Mono glyph cell (see KblUiFont.c).
+#define KBL_FONT_WIDTH   8
+#define KBL_FONT_HEIGHT  14
+
 typedef struct {
   EFI_GRAPHICS_OUTPUT_PROTOCOL  *Gop;
   UINT32                       *BackBuffer;

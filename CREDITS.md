@@ -15,6 +15,10 @@ KBL-UEFI would not exist without these projects. All mistakes are ours.
   <https://github.com/msm8916-mainline/lk2nd>
 - **Android Boot Manager** - lk2nd-based multiboot. <https://android-boot-manager.github.io>
 - **TWRP / Team Win** - recovery base. <https://github.com/TeamWin/android_bootable_recovery>
+- **rEFInd** (Roderick W. Smith) - UI inspiration and the font strips used by the KBL boot menu.
+  <https://www.rodsbooks.com/refind/>
+- **Liberation Fonts** - Liberation Mono glyphs embedded in the KBL menu (SIL OFL 1.1).
+  <https://github.com/liberationfonts/liberation-fonts>
 - **EfiFs** (Pete Batard) - UEFI ext4/f2fs drivers from GRUB. <https://github.com/pbatard/EfiFs>
 - **AOSP** - boot image formats, liblp, libsparse, avbtool, mkbootimg.
 - **SimpleInit** (BigfootACA) - UEFI boot menu used by edk2-msm. <https://github.com/BigfootACA/simple-init>

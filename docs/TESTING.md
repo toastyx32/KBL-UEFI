@@ -65,20 +65,25 @@ QEMU=$HOME/.local/qemu-kbl/bin/qemu-system-x86_64 \
   Build/Kbl/DEBUG_CLANGDWARF/X64/KblPkg/Application/KblApp/KblApp/OUTPUT/KblApp.efi
 ```
 
-Expected banner:
+Expected serial output (slot list is store-dependent):
 
 ```
-KBL-UEFI - KernelBootloader-UEFI
-Version: 0.1.0-scaffold
-Store format: v0 (draft)
-
-KBL Store: 2 slot(s)
-  demo-a (OS: yes, DATA: yes)
-  demo-b (OS: yes, DATA: no)
+KBL-UEFI boot manager starting
+KBL: default slot demo-a
+KBL: slot nodata (OS 1, DATA 0)
+KBL: slot stock (OS 1, DATA 1)
+KBL:   super: STOCK partition
+KBL: slot demo-a (OS 1, DATA 1)
+KBL: slot demo-b (OS 1, DATA 1)
+KBL_MENU_READY
 ```
 
-The QEMU scripts create a demo store (a second virtual FAT drive) with `OS/demo-a`,
-`DATA/demo-a` and `OS/demo-b`, so slot enumeration is exercised on every boot.
+A slot with an OS but no `DATA/<slot>/data.img` is flagged as not bootable
+(Android cannot boot without /data).
+
+The QEMU scripts create a demo store (a second virtual FAT drive) with
+`OS/demo-a`, `DATA/demo-a`, `OS/demo-b`, `DATA/demo-b`, `OS/stock`, `DATA/stock`
+and `OS/nodata`, so slot enumeration is exercised on every boot.
 
 ## Menu screenshots and navigation test
 

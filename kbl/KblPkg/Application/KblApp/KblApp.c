@@ -168,12 +168,12 @@ KblDrawHeader (
   KblUiDrawText (
     Ui,
     Margin + 7 * Scale,
-    Margin + 17 * Scale,
+    Margin + 30 * Scale,
     Scale,
     L"KernelBootloader-UEFI / a52sxq",
     KBL_MUTED
     );
-  KblUiFillRect (Ui, Margin, Margin + 29 * Scale, Ui->Width - 2 * Margin, Scale, KBL_BORDER);
+  KblUiFillRect (Ui, Margin, Margin + 46 * Scale, Ui->Width - 2 * Margin, Scale, KBL_BORDER);
 }
 
 STATIC
@@ -203,10 +203,10 @@ KblRenderMenu (
   Ui           = &App->Ui;
   Scale        = Ui->Scale;
   Margin       = 6 * Scale;
-  ListTop      = 40 * Scale;
-  ItemHeight   = 26 * Scale;
+  ListTop      = 56 * Scale;
+  ItemHeight   = 46 * Scale;
   Gap          = 3 * Scale;
-  FooterHeight = 14 * Scale;
+  FooterHeight = 18 * Scale;
   ListWidth    = MIN (Ui->Width - 2 * Margin, 260 * Scale);
   ListX        = (Ui->Width - ListWidth) / 2;
   Count        = App->Store.SlotCount;
@@ -269,23 +269,23 @@ KblRenderMenu (
       KblUiDrawText (
         Ui,
         ListX + 8 * Scale,
-        Y + 18 * Scale,
+        Y + 32 * Scale,
         Scale,
         KblSlotStatus (Slot, Status, sizeof (Status)),
-        IsSelected ? KBL_ACCENT_DARK : KBL_MUTED
+        IsSelected ? KBL_ACCENT_DARK : (Slot->HasData ? KBL_MUTED : KBL_WARN)
         );
 
       Y += ItemHeight + Gap;
     }
 
     if (App->Top > 0) {
-      KblUiDrawText (Ui, Ui->Width / 2 - 4 * Scale, ListTop - 10 * Scale, Scale, L"^", KBL_MUTED);
+      KblUiDrawText (Ui, Ui->Width / 2 - 4 * Scale, ListTop - 16 * Scale, Scale, L"^", KBL_MUTED);
     }
     if (App->Top + Visible < Count) {
       KblUiDrawText (
         Ui,
         Ui->Width / 2 - 4 * Scale,
-        Ui->Height - FooterHeight - Margin - 10 * Scale,
+        Ui->Height - FooterHeight - Margin - 16 * Scale,
         Scale,
         L"v",
         KBL_MUTED
@@ -296,7 +296,7 @@ KblRenderMenu (
   KblUiDrawText (
     Ui,
     (Ui->Width - KblUiTextWidth (L"VOL UP/DN  MOVE     POWER  SELECT", Scale)) / 2,
-    Ui->Height - Margin - 8 * Scale,
+    Ui->Height - Margin - 14 * Scale,
     Scale,
     L"VOL UP/DN  MOVE     POWER  SELECT",
     KBL_MUTED
@@ -332,7 +332,7 @@ KblRenderConfirm (
   KblRenderMenu (App);
 
   BoxWidth  = MIN (Ui->Width - 4 * Margin, 250 * Scale);
-  BoxHeight = 96 * Scale;
+  BoxHeight = 150 * Scale;
   BoxX      = (Ui->Width - BoxWidth) / 2;
   BoxY      = (Ui->Height - BoxHeight) / 2;
 
@@ -431,14 +431,26 @@ KblRenderConfirm (
               );
   }
 
+  if (!Slot->HasData) {
+    TextY = KblUiDrawTextWrapped (
+              Ui,
+              BoxX + 7 * Scale,
+              TextY,
+              BoxWidth - 14 * Scale,
+              Scale,
+              L"NO DATA IMAGE - Android will not boot",
+              KBL_WARN
+              );
+  }
+
   ButtonWidth = (BoxWidth - 21 * Scale) / 2;
-  ButtonY     = BoxY + BoxHeight - 22 * Scale;
+  ButtonY     = BoxY + BoxHeight - 24 * Scale;
   KblDrawButton (
     Ui,
     BoxX + 7 * Scale,
     ButtonY,
     ButtonWidth,
-    16 * Scale,
+    18 * Scale,
     L"BOOT",
     App->ConfirmChoice == 0
     );
@@ -447,7 +459,7 @@ KblRenderConfirm (
     BoxX + 14 * Scale + ButtonWidth,
     ButtonY,
     ButtonWidth,
-    16 * Scale,
+    18 * Scale,
     L"CANCEL",
     App->ConfirmChoice == 1
     );
@@ -474,7 +486,7 @@ KblRenderMessage (
   KblRenderMenu (App);
 
   BoxWidth  = MIN (Ui->Width - 4 * Margin, 250 * Scale);
-  BoxHeight = 46 * Scale;
+  BoxHeight = 64 * Scale;
   BoxX      = (Ui->Width - BoxWidth) / 2;
   BoxY      = (Ui->Height - BoxHeight) / 2;
 
@@ -494,7 +506,7 @@ KblRenderMessage (
   KblUiDrawText (
     Ui,
     BoxX + 7 * Scale,
-    BoxY + BoxHeight - 13 * Scale,
+    BoxY + BoxHeight - 20 * Scale,
     Scale,
     L"POWER to continue",
     KBL_MUTED
@@ -925,6 +937,17 @@ KblAppEntry (
         } else if (Key == KBL_KEY_SELECT) {
           if (App->ConfirmChoice == 0) {
             KBL_LINUX_LAYOUT  Layout;
+
+            if (!App->Store.Slots[App->Selected].HasData) {
+              Print (L"KBL: refused %s: no data image\n", App->Store.Slots[App->Selected].Name);
+              UnicodeSPrint (
+                App->Message,
+                sizeof (App->Message),
+                L"Refusing to boot: no /data image for this slot"
+                );
+              App->Screen = KBL_SCREEN_MESSAGE;
+              break;
+            }
 
             Print (
               L"KBL: boot requested %s (handoff)\n",

@@ -12,6 +12,7 @@
 #include <Library/BaseMemoryLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/UefiBootServicesTableLib.h>
+#include <Library/PrintLib.h>
 #include <Library/KblStore.h>
 
 STATIC
@@ -86,7 +87,15 @@ KblScanTopLevel (
       if (IsOs) {
         Slot->HasOs = TRUE;
       } else {
-        Slot->HasData = TRUE;
+        // A DATA slot only counts if it has a data image: Android needs /data.
+        EFI_FILE_PROTOCOL  *Probe;
+        CHAR16             DataPath[KBL_SLOT_NAME_MAX + 32];
+
+        UnicodeSPrint (DataPath, sizeof (DataPath), L"DATA\\%s\\data.img", Info->FileName);
+        if (!EFI_ERROR (Root->Open (Root, &Probe, DataPath, EFI_FILE_MODE_READ, 0))) {
+          Slot->HasData = TRUE;
+          Probe->Close (Probe);
+        }
       }
     }
   }

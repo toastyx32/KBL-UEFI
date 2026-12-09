@@ -13,6 +13,7 @@ truthfully cover the whole boot image; each component keeps its own.
 | TWRP-derived recovery | Apache-2.0 + GPL-3.0 mix | TeamWin |
 | EfiFs (optional ext4/f2fs driver) | GPL-3.0-or-later | pbatard/EfiFs |
 | AOSP tools (mkbootimg, liblp, libsparse, avbtool) | Apache-2.0 | AOSP |
+| Liberation Mono glyph atlas (via rEFInd) | OFL-1.1 | rEFInd / Liberation Fonts |
 | EFIDroid libboot | Apache-2.0 | efidroid |
 | MultiROM-derived pieces | GPL-2.0 | Tasssadar/multirom |
 

@@ -1,7 +1,7 @@
 /** @file
-  Embedded 8x8 bitmap font.
+  Embedded glyph atlas (extracted from rEFInd's font strips).
 
-  SPDX-License-Identifier: CC0-1.0
+  SPDX-License-Identifier: OFL-1.1
 **/
 
 #ifndef KBL_UI_FONT_H_
@@ -10,7 +10,10 @@
 #include <Uefi.h>
 
 /**
-  Return the 8x8 glyph for an ASCII character (rows top to bottom, bit 0 = left).
+  Return the alpha coverage for one ASCII character.
+
+  The returned buffer is KBL_FONT_WIDTH * KBL_FONT_HEIGHT bytes, row major,
+  one byte of alpha per pixel.
 **/
 CONST UINT8 *
 KblFontGlyph (

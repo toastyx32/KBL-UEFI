@@ -68,6 +68,35 @@ KblUiPackPixel (
   }
 }
 
+STATIC
+VOID
+KblUiBlendPacked (
+  IN OUT KBL_UI  *Ui,
+  IN     UINTN   X,
+  IN     UINTN   Y,
+  IN     UINT32  Foreground,
+  IN     UINT8   Alpha
+  )
+{
+  UINT32  Background;
+  UINT8   *Fg;
+  UINT8   *Bg;
+  UINT8   Out[4];
+  UINTN   Index;
+
+  if (Alpha == 0 || X >= Ui->Width || Y >= Ui->Height) {
+    return;
+  }
+
+  Background = Ui->BackBuffer[Y * Ui->Width + X];
+  Fg = (UINT8 *)&Foreground;
+  Bg = (UINT8 *)&Background;
+  for (Index = 0; Index < 4; Index++) {
+    Out[Index] = (UINT8)(((UINTN)Fg[Index] * Alpha + (UINTN)Bg[Index] * (255 - Alpha)) / 255);
+  }
+  CopyMem (&Ui->BackBuffer[Y * Ui->Width + X], Out, sizeof (Out));
+}
+
 EFI_STATUS
 KblUiInit (
   OUT KBL_UI  *Ui
@@ -89,12 +118,12 @@ KblUiInit (
   Ui->Gop    = Gop;
   Ui->Width  = Gop->Mode->Info->HorizontalResolution;
   Ui->Height = Gop->Mode->Info->VerticalResolution;
-  Ui->Scale  = MIN (Ui->Width / 270, Ui->Height / 200);
+  Ui->Scale  = MIN (Ui->Width / 320, Ui->Height / 240);
   if (Ui->Scale < 2) {
     Ui->Scale = 2;
   }
-  if (Ui->Scale > 5) {
-    Ui->Scale = 5;
+  if (Ui->Scale > 4) {
+    Ui->Scale = 4;
   }
 
   Ui->BackBuffer = AllocatePool (Ui->Width * Ui->Height * sizeof (UINT32));
@@ -179,23 +208,40 @@ KblUiDrawText (
   CONST UINT8  *Glyph;
   UINTN        Row;
   UINTN        Col;
+  UINTN        Dx;
+  UINTN        Dy;
   UINTN        Cursor;
+  UINT32       Foreground;
+  UINT8        Alpha;
 
   if (Ui == NULL || Text == NULL || Scale == 0) {
     return;
   }
 
-  Cursor = X;
+  Foreground = KblUiPackPixel (Ui, Rgb);
+  Cursor     = X;
   while (*Text != L'\0') {
     Glyph = KblFontGlyph ((CHAR8)(*Text & 0x7F));
-    for (Row = 0; Row < 8; Row++) {
-      for (Col = 0; Col < 8; Col++) {
-        if ((Glyph[Row] & (1U << Col)) != 0) {
-          KblUiFillRect (Ui, Cursor + Col * Scale, Y + Row * Scale, Scale, Scale, Rgb);
+    for (Row = 0; Row < KBL_FONT_HEIGHT; Row++) {
+      for (Col = 0; Col < KBL_FONT_WIDTH; Col++) {
+        Alpha = Glyph[Row * KBL_FONT_WIDTH + Col];
+        if (Alpha == 0) {
+          continue;
+        }
+        for (Dy = 0; Dy < Scale; Dy++) {
+          for (Dx = 0; Dx < Scale; Dx++) {
+            KblUiBlendPacked (
+              Ui,
+              Cursor + Col * Scale + Dx,
+              Y + Row * Scale + Dy,
+              Foreground,
+              Alpha
+              );
+          }
         }
       }
     }
-    Cursor += 8 * Scale;
+    Cursor += KBL_FONT_WIDTH * Scale;
     Text++;
   }
 }
@@ -209,7 +255,7 @@ KblUiTextWidth (
   if (Text == NULL) {
     return 0;
   }
-  return StrLen (Text) * 8 * Scale;
+  return StrLen (Text) * KBL_FONT_WIDTH * Scale;
 }
 
 UINTN
@@ -238,7 +284,7 @@ KblUiDrawTextWrapped (
 
   LineY   = Y;
   CursorX = X;
-  CharWidth = 8 * Scale;
+  CharWidth = KBL_FONT_WIDTH * Scale;
 
   while (*Text != L'\0') {
     while (*Text == L' ') {
@@ -262,7 +308,7 @@ KblUiDrawTextWrapped (
 
     if (CursorX != X && (CursorX + WordWidth > X + MaxWidth)) {
       CursorX = X;
-      LineY  += 10 * Scale;
+      LineY  += (KBL_FONT_HEIGHT + 2) * Scale;
     }
 
     if (WordWidth <= MaxWidth) {
@@ -273,7 +319,7 @@ KblUiDrawTextWrapped (
       for (Index = 0; Index < Length; Index++) {
         if (CursorX + CharWidth > X + MaxWidth) {
           CursorX = X;
-          LineY  += 10 * Scale;
+          LineY  += (KBL_FONT_HEIGHT + 2) * Scale;
         }
         Buffer[0] = Word[Index];
         Buffer[1] = L'\0';
@@ -284,7 +330,7 @@ KblUiDrawTextWrapped (
     }
   }
 
-  return LineY + 10 * Scale;
+  return LineY + (KBL_FONT_HEIGHT + 2) * Scale;
 }
 
 VOID
