@@ -29,6 +29,18 @@ KBL_NO_LOOP=${KBL_NO_LOOP:-0}
 
 log() { echo "[kbl-recovery] $*"; }
 
+# The KBL Store lives on the raw userdata partition. Mount it read-write at
+# KBL_STORE before any redirection (TWRP will later mount the slot data image
+# as /data).
+if [ ! -d "$KBL_STORE/OS" ] && [ -e "$KBL_DEV_ROOT/block/by-name/userdata" ]; then
+  mkdir -p "$KBL_STORE"
+  if mount -o rw "$KBL_DEV_ROOT/block/by-name/userdata" "$KBL_STORE" 2>/dev/null; then
+    log "mounted KBL Store from userdata"
+  else
+    log "could not mount the KBL Store (encrypted or unformatted?)"
+  fi
+fi
+
 if [ -z "$KBL_SLOT" ]; then
   log "KBL_SLOT unset - no redirection"
   exit 0
@@ -67,6 +79,25 @@ if [ ! -s "$DIRS_FILE" ]; then
   exit 0
 fi
 
+# Keep the original (stock) device reachable for the recovery menu, even after
+# the bind mount. A device node with the same major:minor is created in
+# $KBL_RUN_ROOT/stock/by-name; for non-block test files a hard link is used.
+keep_stock() {
+  _ks_node=$1
+  _ks_part=$2
+  _ks_stockdir="$KBL_RUN_ROOT/stock/by-name"
+  mkdir -p "$_ks_stockdir"
+  [ -e "$_ks_stockdir/$_ks_part" ] && return 0
+  if [ -b "$_ks_node" ]; then
+    _ks_name=$(basename "$_ks_node")
+    _ks_mm=$(cat "/sys/class/block/$_ks_name/dev" 2>/dev/null || true)
+    if [ -n "$_ks_mm" ]; then
+      mknod "$_ks_stockdir/$_ks_part" b "${_ks_mm%%:*}" "${_ks_mm##*:}" && return 0
+    fi
+  fi
+  ln "$_ks_node" "$_ks_stockdir/$_ks_part" 2>/dev/null || ln -s "$_ks_node" "$_ks_stockdir/$_ks_part"
+}
+
 # Attach a slot image and bind it over every alias of that partition.
 # $1 = partition name, $2 = image path
 map_image() {
@@ -89,6 +120,7 @@ map_image() {
   while IFS= read -r _dir; do
     [ -e "$_dir/$_part" ] || continue
     _target=$(readlink -f "$_dir/$_part")
+    keep_stock "$_target" "$_part"
     if grep -qxF "$_target" "$MOUNTED_FILE" 2>/dev/null; then
       continue
     fi

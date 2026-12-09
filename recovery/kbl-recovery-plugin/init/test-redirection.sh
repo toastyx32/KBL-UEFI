@@ -26,9 +26,11 @@ unshare -m bash -c '
   echo "super    -> $(cat "$WORK/dev/block/by-name/super")"
   echo "boot     -> $(cat "$WORK/dev/block/by-name/boot")"
   echo "recovery -> $(cat "$WORK/dev/block/by-name/recovery")"
+  echo "stock    -> $(cat "$WORK/run/stock/by-name/super")"
 
   [ "$(cat "$WORK/dev/block/by-name/super")" = KBL-SUPER ]
   [ "$(cat "$WORK/dev/block/by-name/boot")" = KBL-BOOT ]
   [ "$(cat "$WORK/dev/block/by-name/recovery")" = STOCK-RECOVERY ]
+  [ "$(cat "$WORK/run/stock/by-name/super")" = STOCK-SUPER ]
   echo "bind-mount redirection: OK"
 ' _ "$WORK" "$SCRIPT"

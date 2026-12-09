@@ -40,7 +40,17 @@ EOF
 echo "== recovery ramdisk hook =="
 mkdir -p "$DEVICE_DIR/recovery/root/system/bin"
 cp "$HERE/init/kbl-recovery-init.sh" "$DEVICE_DIR/recovery/root/system/bin/kbl-recovery-init.sh"
+cp "$HERE/init/kbl-menu.sh" "$DEVICE_DIR/recovery/root/system/bin/kbl-menu"
 chmod +x "$DEVICE_DIR/recovery/root/system/bin/kbl-recovery-init.sh"
+chmod +x "$DEVICE_DIR/recovery/root/system/bin/kbl-menu"
+
+echo "== TWRP KBL menu hook =="
+if git -C "$RECOVERY_SRC" apply --check "$HERE/init/twrp-kbl-menu.patch" 2>/dev/null; then
+  git -C "$RECOVERY_SRC" apply "$HERE/init/twrp-kbl-menu.patch"
+  echo "applied"
+else
+  echo "already applied or does not apply - skipping"
+fi
 
 RC="$DEVICE_DIR/recovery/root/init.recovery.qcom.rc"
 if ! grep -q 'kbl-recovery-init' "$RC" 2>/dev/null; then

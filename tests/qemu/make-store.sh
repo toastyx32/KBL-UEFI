@@ -8,7 +8,8 @@ STORE=${1:?usage: make-store.sh STORE_DIR}
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
-mkdir -p "$STORE/OS/demo-a" "$STORE/DATA/demo-a" "$STORE/OS/demo-b"
+mkdir -p "$STORE/OS/demo-a" "$STORE/DATA/demo-a" "$STORE/OS/demo-b" "$STORE/OS/stock" "$STORE/KBL"
+printf 'demo-a\n' > "$STORE/KBL/default"
 
 python3 - "$WORK" <<'PY'
 import pathlib, struct, sys
@@ -37,3 +38,9 @@ mkbootimg --header_version 4 \
   --kernel "$WORK/kernel.bin" --ramdisk "$WORK/ramdisk.bin" \
   --cmdline "kbl.test=v4" \
   -o "$STORE/OS/demo-b/boot.img"
+
+# A "stock Android" slot: normal super partition, boot.img backed up.
+mkbootimg --header_version 3 \
+  --kernel "$WORK/kernel.bin" --ramdisk "$WORK/ramdisk.bin" \
+  --cmdline "kbl.super=stock console=ttyAMA0" \
+  -o "$STORE/OS/stock/boot.img"

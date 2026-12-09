@@ -106,6 +106,15 @@ KblSlotStatus (
 }
 
 STATIC
+BOOLEAN
+KblStockSuper (
+  IN CONST CHAR8  *Cmdline
+  )
+{
+  return (BOOLEAN)(AsciiStrStr (Cmdline, "kbl.super=stock") != NULL);
+}
+
+STATIC
 VOID
 KblDrawButton (
   IN KBL_UI       *Ui,
@@ -410,6 +419,18 @@ KblRenderConfirm (
               );
   }
 
+  if (App->HasBoot && KblStockSuper (App->Boot.Cmdline)) {
+    TextY = KblUiDrawTextWrapped (
+              Ui,
+              BoxX + 7 * Scale,
+              TextY,
+              BoxWidth - 14 * Scale,
+              Scale,
+              L"SUPER: stock partition (not a KBL image)",
+              KBL_GOOD
+              );
+  }
+
   ButtonWidth = (BoxWidth - 21 * Scale) / 2;
   ButtonY     = BoxY + BoxHeight - 22 * Scale;
   KblDrawButton (
@@ -574,6 +595,9 @@ KblLogSlotImages (
           Boot.KernelSize,
           Boot.RamdiskSize
           );
+        if (KblStockSuper (Boot.Cmdline)) {
+          Print (L"KBL:   super: STOCK partition\n");
+        }
       }
       FreePool (Data);
     }
@@ -837,12 +861,32 @@ KblAppEntry (
 
   if (EFI_ERROR (KblStoreFind (&App->Store))) {
     ZeroMem (&App->Store, sizeof (App->Store));
+  } else {
+    VOID    *DefaultData;
+    UINTN   DefaultSize;
+    CHAR16  DefaultName[KBL_SLOT_NAME_MAX];
+    UINTN   Index;
+    UINTN   Char;
+
+    if (!EFI_ERROR (KblStoreReadFile (&App->Store, L"KBL\\default", 64, &DefaultData, &DefaultSize))) {
+      for (Char = 0; Char < DefaultSize && Char < KBL_SLOT_NAME_MAX - 1 && ((CHAR8 *)DefaultData)[Char] != '\n'; Char++) {
+        DefaultName[Char] = (CHAR16)((CHAR8 *)DefaultData)[Char];
+      }
+      DefaultName[Char] = L'\0';
+      for (Index = 0; Index < App->Store.SlotCount; Index++) {
+        if (StrCmp (App->Store.Slots[Index].Name, DefaultName) == 0) {
+          App->Selected = Index;
+          Print (L"KBL: default slot %s\n", DefaultName);
+          break;
+        }
+      }
+      FreePool (DefaultData);
+    }
   }
 
   KblLogSlotImages (App);
 
   App->Screen        = KBL_SCREEN_MENU;
-  App->Selected      = 0;
   App->Top           = 0;
   App->ConfirmChoice = 1;
 
