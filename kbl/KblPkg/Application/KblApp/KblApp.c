@@ -158,22 +158,58 @@ KblDrawHeader (
   KBL_UI  *Ui;
   UINTN   Scale;
   UINTN   Margin;
+  UINTN   Width;
 
   Ui     = &App->Ui;
   Scale  = Ui->Scale;
   Margin = 6 * Scale;
 
-  KblUiFillRect (Ui, Margin, Margin, 3 * Scale, 10 * Scale, KBL_ACCENT);
-  KblUiDrawText (Ui, Margin + 7 * Scale, Margin - Scale, 2 * Scale, L"KBL-UEFI", KBL_TEXT);
-  KblUiDrawText (
-    Ui,
-    Margin + 7 * Scale,
-    Margin + 30 * Scale,
-    Scale,
-    L"KernelBootloader-UEFI / a52sxq",
-    KBL_MUTED
-    );
+  Width = KblUiTextWidth (L"KBL-UEFI", 2 * Scale);
+  KblUiDrawText (Ui, (Ui->Width - Width) / 2, Margin - Scale, 2 * Scale, L"KBL-UEFI", KBL_TEXT);
+  Width = KblUiTextWidth (L"KernelBootloader-UEFI / a52sxq", Scale);
+  KblUiDrawText (Ui, (Ui->Width - Width) / 2, Margin + 30 * Scale, Scale, L"KernelBootloader-UEFI / a52sxq", KBL_MUTED);
   KblUiFillRect (Ui, Margin, Margin + 46 * Scale, Ui->Width - 2 * Margin, Scale, KBL_BORDER);
+}
+
+// rEFInd-style entry tile: a square "icon" with the slot's initial.
+STATIC
+VOID
+KblDrawTile (
+  IN KBL_UI   *Ui,
+  IN UINTN    X,
+  IN UINTN    Y,
+  IN UINTN    Size,
+  IN CHAR16   Letter,
+  IN BOOLEAN  Selected
+  )
+{
+  UINTN   Scale;
+  CHAR16  Text[2];
+  UINTN   TextWidth;
+  UINTN   TextHeight;
+  UINTN   TextX;
+  UINTN   TextY;
+
+  Scale      = Ui->Scale;
+  Text[0]    = Letter;
+  Text[1]    = L'\0';
+  TextWidth  = KblUiTextWidth (Text, 2 * Scale);
+  TextHeight = KBL_FONT_HEIGHT * 2 * Scale;
+  TextX      = X + (Size - TextWidth) / 2;
+  TextY      = Y + (Size - TextHeight) / 2;
+
+  if (Selected) {
+    KblUiFillRect (Ui, X, Y, Size, Size, KBL_ACCENT);
+    KblUiFillRect (Ui, X + 2 * Scale, Y + 2 * Scale, Size - 4 * Scale, Size - 4 * Scale, KBL_BG);
+    KblUiDrawText (Ui, TextX, TextY, 2 * Scale, Text, KBL_ACCENT);
+  } else {
+    KblUiFillRect (Ui, X, Y, Size, Size, KBL_PANEL);
+    KblUiFillRect (Ui, X, Y, Size, Scale, KBL_BORDER);
+    KblUiFillRect (Ui, X, Y + Size - Scale, Size, Scale, KBL_BORDER);
+    KblUiFillRect (Ui, X, Y, Scale, Size, KBL_BORDER);
+    KblUiFillRect (Ui, X + Size - Scale, Y, Scale, Size, KBL_BORDER);
+    KblUiDrawText (Ui, TextX, TextY, 2 * Scale, Text, KBL_MUTED);
+  }
 }
 
 STATIC
@@ -185,33 +221,36 @@ KblRenderMenu (
   KBL_UI    *Ui;
   UINTN     Scale;
   UINTN     Margin;
-  UINTN     ListTop;
-  UINTN     ItemHeight;
+  UINTN     TileSize;
+  UINTN     EntryHeight;
   UINTN     Gap;
+  UINTN     ListTop;
   UINTN     FooterHeight;
-  UINTN     ListWidth;
-  UINTN     ListX;
   UINTN     Available;
   UINTN     Visible;
   UINTN     Count;
   UINTN     Index;
+  UINTN     StartY;
+  UINTN     Total;
   UINTN     Y;
-  UINTN     TitleScale;
+  UINTN     TileX;
+  UINTN     TextWidth;
+  UINTN     LineWidth;
   CHAR16    Status[32];
+  CHAR16    Description[96];
   KBL_SLOT  *Slot;
 
   Ui           = &App->Ui;
   Scale        = Ui->Scale;
   Margin       = 6 * Scale;
+  TileSize     = 22 * Scale;
+  EntryHeight  = TileSize + 50 * Scale;
+  Gap          = 4 * Scale;
   ListTop      = 56 * Scale;
-  ItemHeight   = 46 * Scale;
-  Gap          = 3 * Scale;
-  FooterHeight = 18 * Scale;
-  ListWidth    = MIN (Ui->Width - 2 * Margin, 260 * Scale);
-  ListX        = (Ui->Width - ListWidth) / 2;
+  FooterHeight = 34 * Scale;
   Count        = App->Store.SlotCount;
   Available    = Ui->Height - ListTop - FooterHeight - Margin;
-  Visible      = Available / (ItemHeight + Gap);
+  Visible      = Available / (EntryHeight + Gap);
   if (Visible == 0) {
     Visible = 1;
   }
@@ -236,10 +275,10 @@ KblRenderMenu (
       App->Top = App->Selected - Visible + 1;
     }
 
-    // Centre short lists vertically; scroll long ones.
-    Y = ListTop;
+    Total  = Count * (EntryHeight + Gap) - Gap;
+    StartY = ListTop;
     if (Count <= Visible) {
-      Y += (Available - Count * (ItemHeight + Gap)) / 2;
+      StartY += (Available - Total) / 2;
     }
 
     for (Index = App->Top; Index < MIN (Count, App->Top + Visible); Index++) {
@@ -247,50 +286,75 @@ KblRenderMenu (
 
       Slot       = &App->Store.Slots[Index];
       IsSelected = (Index == App->Selected);
+      Y          = StartY + (Index - App->Top) * (EntryHeight + Gap);
+      TileX      = (Ui->Width - TileSize) / 2;
 
-      KblUiFillRect (Ui, ListX, Y, ListWidth, ItemHeight, IsSelected ? KBL_ACCENT : KBL_PANEL);
-      if (!IsSelected) {
-        KblUiFillRect (Ui, ListX, Y + ItemHeight - Scale, ListWidth, Scale, KBL_BORDER);
-        KblUiFillRect (Ui, ListX, Y, Scale, ItemHeight, KBL_BORDER);
-        KblUiFillRect (Ui, ListX + ListWidth - Scale, Y, Scale, ItemHeight, KBL_BORDER);
+      KblDrawTile (Ui, TileX, Y, TileSize, Slot->Name[0], IsSelected);
+
+      TextWidth = KblUiTextWidth (Slot->Name, 2 * Scale);
+      if (TextWidth > Ui->Width - 2 * Margin) {
+        KblUiDrawTextWrapped (
+          Ui,
+          Margin,
+          Y + TileSize + 3 * Scale,
+          Ui->Width - 2 * Margin,
+          2 * Scale,
+          Slot->Name,
+          IsSelected ? KBL_ACCENT : KBL_TEXT
+          );
+      } else {
+        KblUiDrawText (
+          Ui,
+          (Ui->Width - TextWidth) / 2,
+          Y + TileSize + 3 * Scale,
+          2 * Scale,
+          Slot->Name,
+          IsSelected ? KBL_ACCENT : KBL_TEXT
+          );
       }
 
-      TitleScale = (StrLen (Slot->Name) > 14) ? Scale : 2 * Scale;
-      KblUiDrawTextWrapped (
-        Ui,
-        ListX + 8 * Scale,
-        Y + 2 * Scale,
-        ListWidth - 16 * Scale,
-        TitleScale,
-        Slot->Name,
-        IsSelected ? KBL_ACCENT_DARK : KBL_TEXT
-        );
-
       KblUiDrawText (
         Ui,
-        ListX + 8 * Scale,
-        Y + 32 * Scale,
+        (Ui->Width - KblUiTextWidth (KblSlotStatus (Slot, Status, sizeof (Status)), Scale)) / 2,
+        Y + TileSize + 33 * Scale,
         Scale,
-        KblSlotStatus (Slot, Status, sizeof (Status)),
-        IsSelected ? KBL_ACCENT_DARK : (Slot->HasData ? KBL_MUTED : KBL_WARN)
+        Status,
+        Slot->HasData ? KBL_MUTED : KBL_WARN
         );
 
-      Y += ItemHeight + Gap;
+      if (IsSelected) {
+        LineWidth = MAX (TextWidth, 18 * Scale);
+        if (LineWidth > Ui->Width - 2 * Margin) {
+          LineWidth = Ui->Width - 2 * Margin;
+        }
+        KblUiFillRect (
+          Ui,
+          (Ui->Width - LineWidth) / 2,
+          Y + TileSize + 49 * Scale,
+          LineWidth,
+          2 * Scale,
+          KBL_ACCENT
+          );
+      }
     }
 
-    if (App->Top > 0) {
-      KblUiDrawText (Ui, Ui->Width / 2 - 4 * Scale, ListTop - 16 * Scale, Scale, L"^", KBL_MUTED);
+    // rEFInd-style description of the selected entry.
+    Slot = &App->Store.Slots[App->Selected];
+    if (Slot->HasOs && Slot->HasData) {
+      UnicodeSPrint (Description, sizeof (Description), L"Ready - OS image and data image present");
+    } else if (Slot->HasOs) {
+      UnicodeSPrint (Description, sizeof (Description), L"Not bootable - Android needs a data image");
+    } else {
+      UnicodeSPrint (Description, sizeof (Description), L"No OS image in this slot");
     }
-    if (App->Top + Visible < Count) {
-      KblUiDrawText (
-        Ui,
-        Ui->Width / 2 - 4 * Scale,
-        Ui->Height - FooterHeight - Margin - 16 * Scale,
-        Scale,
-        L"v",
-        KBL_MUTED
-        );
-    }
+    KblUiDrawText (
+      Ui,
+      (Ui->Width - KblUiTextWidth (Description, Scale)) / 2,
+      Ui->Height - Margin - 32 * Scale,
+      Scale,
+      Description,
+      (Slot->HasOs && Slot->HasData) ? KBL_MUTED : KBL_WARN
+      );
   }
 
   KblUiDrawText (
