@@ -29,6 +29,8 @@ export CROSS_COMPILE=$HOME/.local/bin/aarch64-linux-gnu-
 
 # gcc >= 14: BaseTools warnings are errors in the pinned EDK2
 sed -i 's/-Werror/-Wno-error/g' Common/edk2/BaseTools/Source/C/Makefiles/header.makefile
+# gcc >= 15 defaults to C23: Pccts uses old-style function pointers
+sed -i 's/^COPT=-O$/COPT=-O -std=gnu89/' Common/edk2/BaseTools/Source/C/VfrCompile/Pccts/{dlg,antlr}/makefile
 
 ./build.sh --device a52sxq --release RELEASE --toolchain CLANG38 --skip-rootfs-gen
 ```
