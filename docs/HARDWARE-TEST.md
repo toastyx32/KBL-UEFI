@@ -59,6 +59,33 @@ backed up, and full stock firmware for restore.
 5. Set up the KBL Store from KBL Recovery (explicit `WIPE`), or leave userdata
    untouched and just look at the UI.
 
+### Boot-only install (the intended workflow)
+
+`recovery` is left alone: KBL never writes it, and a boot-only flash means
+TWRP (or any recovery) is still there to reflash your kernel afterwards.
+
+Restore package (in `out/odin/`, gitignored):
+
+```
+stock-boot-a52sxq.tar.md5   # stock boot.img
+```
+
+Before flashing anything, back up the **current** boot partition from TWRP:
+
+```bash
+dd if=/dev/block/by-name/boot of=/sdcard/boot-backup.img bs=1M
+# restore later:
+dd if=/sdcard/boot-backup.img of=/dev/block/by-name/boot bs=1M
+```
+
+Odin restore: AP slot with `stock-boot-a52sxq.tar.md5` (or your kernel's own
+boot image). Because `recovery` is untouched, you can always boot TWRP to
+reflash boot even if Android no longer boots.
+
+**Blocker:** the KBL boot image for a52sxq does not exist yet - it needs the
+a52sxq EDK2 platform port (edk2-msm SM7325 base), BootShim and the KBL firmware
+volume. Until then there is nothing to flash into `boot`.
+
 ## Safety rules
 
 - One partition at a time. Never flash `boot` and `recovery` in the same step.
