@@ -20,6 +20,7 @@
 [LibraryClasses]
   !include MdePkg/MdeLibs.dsc.inc
   FdtLib|MdePkg/Library/BaseFdtLib/BaseFdtLib.inf
+  ExtractGuidedSectionLib|MdePkg/Library/BaseExtractGuidedSectionLib/BaseExtractGuidedSectionLib.inf
   UefiDriverEntryPoint|MdePkg/Library/UefiDriverEntryPoint/UefiDriverEntryPoint.inf
   OrderedCollectionLib|MdePkg/Library/BaseOrderedCollectionRedBlackTreeLib/BaseOrderedCollectionRedBlackTreeLib.inf
   BaseUcs2Utf8Lib|RedfishPkg/Library/BaseUcs2Utf8Lib/BaseUcs2Utf8Lib.inf
@@ -40,6 +41,7 @@
   KblUi|KblPkg/Library/KblUi/KblUi.inf
   KblInput|KblPkg/Library/KblInput/KblInput.inf
   KblLinuxLoader|KblPkg/Library/KblLinuxLoader/KblLinuxLoader.inf
+  KblResources|KblPkg/Library/KblResources/KblResources.inf
 
 [Components]
   KblPkg/Application/KblApp/KblApp.inf
@@ -49,4 +51,5 @@
   KblPkg/Library/KblUi/KblUi.inf
   KblPkg/Library/KblInput/KblInput.inf
   KblPkg/Library/KblLinuxLoader/KblLinuxLoader.inf
+  KblPkg/Library/KblResources/KblResources.inf
   Ext4Pkg/Ext4Dxe/Ext4Dxe.inf

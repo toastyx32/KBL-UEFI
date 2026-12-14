@@ -152,6 +152,20 @@ read f2fs only when it is not encrypted. The KBL installer repurposes userdata
 anyway (the old Android content is wiped), so encryption only matters when
 migrating existing data; decryption stays TWRP's job.
 
+## KBL Recovery menu test
+
+`handoff.sh` puts a synthetic recovery resource archive (the probe kernel as
+`recovery/kernel` plus a dummy ramdisk) in the KBL Store. Selecting the
+"KBL Recovery" entry exercises the LZMA resource decoder, the cpio parser and
+the recovery handoff:
+
+```bash
+MENU_DOWNS=1 tests/qemu/handoff.sh
+```
+
+The real resources are built by `scripts/make-kbl-resources.sh` from the TWRP
+`recovery.img` and packed into the KBL boot image.
+
 ## Golden images
 
 `tests/images/` will contain small synthetic stores (a few MiB) built by `kblctl`:

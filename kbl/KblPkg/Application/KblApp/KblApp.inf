@@ -32,6 +32,7 @@
   KblUi
   KblInput
   KblLinuxLoader
+  KblResources
 
 [Protocols]
   gEfiBlockIoProtocolGuid

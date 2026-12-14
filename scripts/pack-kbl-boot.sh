@@ -10,7 +10,7 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 BUILD=${BUILD:-$ROOT/../.build}
 FD=${FD:-$BUILD/edk2-msm/workspace/Build/a52sxq/RELEASE_CLANG38/FV/SM7325_UEFI.fd}
 SHIM=${SHIM:-$BUILD/edk2-msm/tools/BootShim/BootShim.bin}
-RESOURCES=${RESOURCES:-$ROOT/out/kbl-resources.cpio.lz4}
+RESOURCES=${RESOURCES:-$ROOT/out/kbl-resources.cpio.lzma}
 OUT=${1:-$ROOT/out/boot-a52sxq-kbl.img}
 MAX_SIZE=${MAX_SIZE:-100663296}   # 96 MiB boot partition
 

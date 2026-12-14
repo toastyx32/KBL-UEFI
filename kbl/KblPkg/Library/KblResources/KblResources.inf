@@ -1,0 +1,32 @@
+## @file
+# KBL Recovery resources (bundled TWRP kernel + ramdisk).
+#
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = KblResources
+  FILE_GUID      = c4e9a728-1b35-4f60-8d7a-2e5c9b0f4a61
+  MODULE_TYPE    = UEFI_APPLICATION
+  VERSION_STRING = 0.1
+  LIBRARY_CLASS  = KblResources
+
+[Sources]
+  KblResources.c
+  lzma/LzmaDecompress.c
+  lzma/Sdk/C/LzmaDec.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  KblPkg/KblPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  FdtLib
+  MemoryAllocationLib
+  KblLinuxLoader
+  KblStore

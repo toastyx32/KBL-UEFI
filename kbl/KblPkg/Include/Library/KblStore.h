@@ -17,6 +17,7 @@ typedef struct {
   CHAR16   Name[KBL_SLOT_NAME_MAX];
   BOOLEAN  HasOs;
   BOOLEAN  HasData;
+  BOOLEAN  IsRecovery;   // synthetic entry for the bundled recovery
 } KBL_SLOT;
 
 typedef struct {

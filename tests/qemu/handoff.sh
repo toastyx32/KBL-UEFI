@@ -60,7 +60,28 @@ else
     -display none >/dev/null 2>&1 || true
   [[ -s "$WORK/qemu-virt.dtb" ]] || { echo "failed to dump the QEMU virt DTB" >&2; exit 1; }
   cp "$WORK/qemu-virt.dtb" "$STORE/OS/target/dtb.img"
+  mkdir -p "$STORE/KBL"
+  cp "$WORK/qemu-virt.dtb" "$STORE/KBL/dtb.img"
 fi
+
+# Bundled recovery resources for the KBL Recovery entry: reuse the probe as
+# the "recovery kernel" so the menu path can be tested without TWRP.
+mkdir -p "$WORK/resources/recovery" "$STORE/KBL"
+cp "$WORK/kernel.bin" "$WORK/resources/recovery/kernel"
+head -c 4096 /dev/zero > "$WORK/resources/recovery/ramdisk"
+(
+  cd "$WORK/resources"
+  find . -type f | sort | cpio -o -H newc --quiet
+) > "$WORK/resources.cpio"
+xz --format=lzma -9 -c "$WORK/resources.cpio" > "$STORE/KBL/recovery.cpio.lzma"
+python3 - "$STORE/KBL/recovery.cpio.lzma" "$(stat -c %s "$WORK/resources.cpio")" <<'PYPATCH'
+import struct, sys
+path, size = sys.argv[1], int(sys.argv[2])
+data = bytearray(open(path, 'rb').read())
+struct.pack_into('<Q', data, 5, size)
+open(path, 'wb').write(data)
+PYPATCH
+printf 'console=ttyAMA0 earlycon=pl011,0x09000000 androidboot.hardware=qcom' > "$STORE/KBL/recovery-cmdline"
 
 "$QEMU_BIN" \
   -machine virt -cpu max -m 2G -smp 1 \
@@ -78,6 +99,7 @@ python3 "$ROOT/tests/qemu/handoff.py" \
   --qmp "$WORK/qmp.sock" \
   --serial "$WORK/serial.log" \
   --marker "$MARKER" \
+  --downs "${MENU_DOWNS:-0}" \
   --timeout "${TIMEOUT:-180}"
 
 wait "$QEMU_PID" 2>/dev/null || true

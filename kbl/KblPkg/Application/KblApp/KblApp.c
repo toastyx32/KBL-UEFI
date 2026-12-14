@@ -24,6 +24,7 @@
 #include <Library/KblUi.h>
 #include <Library/KblInput.h>
 #include <Library/KblLinuxLoader.h>
+#include <Library/KblResources.h>
 
 // Dimmed black/green palette.
 #define KBL_BG           0x000000
@@ -52,6 +53,7 @@ typedef struct {
   UINTN                  ConfirmChoice;   // 0 = Boot, 1 = Cancel
   CHAR16                 Message[192];
   BOOLEAN                StoreFound;
+  BOOLEAN                ConfirmRecovery;
   BOOLEAN                HasBoot;
   KBL_BOOT_IMAGE         Boot;
   BOOLEAN                HasVendor;
@@ -95,7 +97,9 @@ KblSlotStatus (
   IN  UINTN    BufferSize
   )
 {
-  if (Slot->HasOs && Slot->HasData) {
+  if (Slot->IsRecovery) {
+    UnicodeSPrint (Buffer, BufferSize, L"BUNDLED");
+  } else if (Slot->HasOs && Slot->HasData) {
     UnicodeSPrint (Buffer, BufferSize, L"OS + DATA");
   } else if (Slot->HasOs) {
     UnicodeSPrint (Buffer, BufferSize, L"OS ONLY");
@@ -618,6 +622,10 @@ KblLoadSlotInfo (
   ZeroMem (&App->Vendor, sizeof (App->Vendor));
 
   Slot = &App->Store.Slots[App->Selected];
+  App->ConfirmRecovery = Slot->IsRecovery;
+  if (Slot->IsRecovery) {
+    return;
+  }
 
   UnicodeSPrint (Path, sizeof (Path), L"OS\\%s\\boot.img", Slot->Name);
   Status = KblStoreReadFile (&App->Store, Path, KBL_BOOT_PAGE_SIZE, &Data, &Size);
@@ -652,6 +660,9 @@ KblLogSlotImages (
   Print (L"KBL: store on '%s'\n", App->Store.PartitionName);
   for (Index = 0; Index < App->Store.SlotCount; Index++) {
     Slot = &App->Store.Slots[Index];
+    if (Slot->IsRecovery) {
+      continue;
+    }
     Print (
       L"KBL: slot %s (OS %d, DATA %d)\n",
       Slot->Name,
@@ -702,17 +713,18 @@ KblLogSlotImages (
 
 STATIC
 BOOLEAN
-KblPrepareHandoff (
+KblPreparePayload (
   IN  KBL_APP         *App,
-  IN  KBL_SLOT        *Slot,
+  IN  CONST UINT8     *Kernel,
+  IN  UINTN           KernelSize,
+  IN  CONST UINT8     *Ramdisk,
+  IN  UINTN           RamdiskSize,
+  IN  CONST CHAR8     *Cmdline,
+  IN  CONST CHAR16    *DtbPath,
   OUT KBL_LINUX_LAYOUT *Layout
   )
 {
   EFI_STATUS              Status;
-  CHAR16                  Path[KBL_SLOT_NAME_MAX + 32];
-  VOID                    *Data;
-  UINTN                   Size;
-  KBL_BOOT_IMAGE          Boot;
   KBL_ARM64_KERNEL_HEADER Header;
   KBL_CPU_STATE           Cpu;
   CONST VOID              *Fdt;
@@ -722,6 +734,117 @@ KblPrepareHandoff (
   UINT64                  MemSize;
 
   DtbData = NULL;
+
+  Status = KblLinuxCheckCpu (&Cpu);
+  if (EFI_ERROR (Status)) {
+    UnicodeSPrint (App->Message, sizeof (App->Message), L"CPU state read failed (%r)", Status);
+    return FALSE;
+  }
+  if (!Cpu.AtEl1) {
+    // QHEE owns EL2 on the A52s; never try to transition.
+    UnicodeSPrint (
+      App->Message,
+      sizeof (App->Message),
+      L"refusing handoff: CurrentEL is EL%u, expected EL1",
+      Cpu.ExceptionLevel
+      );
+    Print (L"KBL: refusing handoff at EL%u (QHEE owns EL2)\n", Cpu.ExceptionLevel);
+    return FALSE;
+  }
+
+  Status = KblLinuxValidateKernel (Kernel, KernelSize, &Header);
+  if (EFI_ERROR (Status)) {
+    UnicodeSPrint (App->Message, sizeof (App->Message), L"not a bootable arm64 Image (%r)", Status);
+    return FALSE;
+  }
+
+  Status = KblLinuxGetFirmwareDtb (&Fdt, &FdtSize);
+  if (EFI_ERROR (Status)) {
+    // Test/override path: an explicit DTB in the store.
+    if (DtbPath != NULL) {
+      Status = KblStoreReadFile (&App->Store, DtbPath, 4 * 1024 * 1024, &DtbData, &FdtSize);
+      if (!EFI_ERROR (Status)) {
+        Fdt = DtbData;
+      }
+    }
+    if (EFI_ERROR (Status)) {
+      UnicodeSPrint (App->Message, sizeof (App->Message), L"no device tree available (%r)", Status);
+      return FALSE;
+    }
+  }
+
+  if (!EFI_ERROR (KblLinuxGetMemoryRange (Fdt, &MemBase, &MemSize))) {
+    Print (L"KBL: dtb memory 0x%lx+0x%lx\n", MemBase, MemSize);
+  }
+
+  Status = KblLinuxPrepareLayout (
+             Fdt,
+             Header.TextOffset,
+             MAX ((UINT64)KernelSize, Header.ImageSize),
+             RamdiskSize,
+             FdtSize,
+             Layout
+             );
+  if (EFI_ERROR (Status)) {
+    UnicodeSPrint (App->Message, sizeof (App->Message), L"memory placement failed (%r)", Status);
+    if (DtbData != NULL) {
+      FreePool (DtbData);
+    }
+    return FALSE;
+  }
+
+  CopyMem ((VOID *)(UINTN)Layout->KernelEntry, Kernel, KernelSize);
+  if (RamdiskSize != 0) {
+    CopyMem ((VOID *)(UINTN)Layout->InitrdBase, Ramdisk, RamdiskSize);
+  }
+
+  Status = KblLinuxPrepareDtb (
+             Fdt,
+             FdtSize,
+             (VOID *)(UINTN)Layout->DtbBase,
+             Layout->DtbPages * EFI_PAGE_SIZE,
+             Layout->InitrdBase,
+             Layout->InitrdBase + RamdiskSize,
+             Cmdline
+             );
+  if (EFI_ERROR (Status)) {
+    UnicodeSPrint (App->Message, sizeof (App->Message), L"device tree preparation failed (%r)", Status);
+    if (DtbData != NULL) {
+      FreePool (DtbData);
+    }
+    return FALSE;
+  }
+
+  KblLinuxCleanRanges (Layout, KernelSize, RamdiskSize, Layout->DtbPages * EFI_PAGE_SIZE);
+
+  Print (
+    L"KBL: handoff ready: entry 0x%lx dtb 0x%lx initrd 0x%lx+0x%lx\n",
+    Layout->KernelEntry,
+    Layout->DtbBase,
+    Layout->InitrdBase,
+    RamdiskSize
+    );
+
+  if (DtbData != NULL) {
+    FreePool (DtbData);
+  }
+  return TRUE;
+}
+
+STATIC
+BOOLEAN
+KblPrepareHandoff (
+  IN  KBL_APP         *App,
+  IN  KBL_SLOT        *Slot,
+  OUT KBL_LINUX_LAYOUT *Layout
+  )
+{
+  EFI_STATUS      Status;
+  CHAR16          Path[KBL_SLOT_NAME_MAX + 32];
+  VOID            *Data;
+  UINTN           Size;
+  KBL_BOOT_IMAGE  Boot;
+  BOOLEAN         Ready;
 
   UnicodeSPrint (Path, sizeof (Path), L"OS\\%s\\boot.img", Slot->Name);
   Status = KblStoreReadFile (&App->Store, Path, 128 * 1024 * 1024, &Data, &Size);
@@ -737,111 +860,60 @@ KblPrepareHandoff (
     return FALSE;
   }
 
-  Status = KblLinuxCheckCpu (&Cpu);
-  if (EFI_ERROR (Status)) {
-    UnicodeSPrint (App->Message, sizeof (App->Message), L"CPU state read failed (%r)", Status);
-    FreePool (Data);
-    return FALSE;
-  }
-  if (!Cpu.AtEl1) {
-    // QHEE owns EL2 on the A52s; never try to transition.
-    UnicodeSPrint (
-      App->Message,
-      sizeof (App->Message),
-      L"refusing handoff: CurrentEL is EL%u, expected EL1",
-      Cpu.ExceptionLevel
-      );
-    Print (L"KBL: refusing handoff at EL%u (QHEE owns EL2)\n", Cpu.ExceptionLevel);
-    FreePool (Data);
-    return FALSE;
-  }
-
-  Status = KblLinuxValidateKernel (Boot.Kernel, Boot.KernelSize, &Header);
-  if (EFI_ERROR (Status)) {
-    UnicodeSPrint (App->Message, sizeof (App->Message), L"not a bootable arm64 Image (%r)", Status);
-    FreePool (Data);
-    return FALSE;
-  }
-
-  Status = KblLinuxGetFirmwareDtb (&Fdt, &FdtSize);
-  if (EFI_ERROR (Status)) {
-    // QEMU test override: an explicit DTB in the slot.
-    DtbData = NULL;
-    UnicodeSPrint (Path, sizeof (Path), L"OS\\%s\\dtb.img", Slot->Name);
-    Status = KblStoreReadFile (&App->Store, Path, 4 * 1024 * 1024, &DtbData, &FdtSize);
-    if (!EFI_ERROR (Status)) {
-      Fdt = DtbData;
-    } else {
-      UnicodeSPrint (App->Message, sizeof (App->Message), L"no device tree available (%r)", Status);
-      FreePool (Data);
-      return FALSE;
-    }
-  }
-
-  if (!EFI_ERROR (KblLinuxGetMemoryRange (Fdt, &MemBase, &MemSize))) {
-    Print (L"KBL: dtb memory 0x%lx+0x%lx\n", MemBase, MemSize);
-  }
-
-  Status = KblLinuxPrepareLayout (
-             Fdt,
-             Header.TextOffset,
-             MAX ((UINT64)Boot.KernelSize, Header.ImageSize),
-             Boot.RamdiskSize,
-             FdtSize,
-             Layout
-             );
-  if (EFI_ERROR (Status)) {
-    UnicodeSPrint (App->Message, sizeof (App->Message), L"memory placement failed (%r)", Status);
-    if (DtbData != NULL) {
-      FreePool (DtbData);
-    }
-    FreePool (Data);
-    return FALSE;
-  }
-
-  CopyMem ((VOID *)(UINTN)Layout->KernelEntry, Boot.Kernel, Boot.KernelSize);
-  if (Boot.RamdiskSize != 0) {
-    CopyMem ((VOID *)(UINTN)Layout->InitrdBase, Boot.Ramdisk, Boot.RamdiskSize);
-  }
-
-  Status = KblLinuxPrepareDtb (
-             Fdt,
-             FdtSize,
-             (VOID *)(UINTN)Layout->DtbBase,
-             Layout->DtbPages * EFI_PAGE_SIZE,
-             Layout->InitrdBase,
-             Layout->InitrdBase + Boot.RamdiskSize,
-             Boot.Cmdline
-             );
-  if (EFI_ERROR (Status)) {
-    UnicodeSPrint (App->Message, sizeof (App->Message), L"device tree preparation failed (%r)", Status);
-    if (DtbData != NULL) {
-      FreePool (DtbData);
-    }
-    FreePool (Data);
-    return FALSE;
-  }
-
-  KblLinuxCleanRanges (
-    Layout,
-    Boot.KernelSize,
-    Boot.RamdiskSize,
-    Layout->DtbPages * EFI_PAGE_SIZE
-    );
-
-  Print (
-    L"KBL: handoff ready: entry 0x%lx dtb 0x%lx initrd 0x%lx+0x%lx\n",
-    Layout->KernelEntry,
-    Layout->DtbBase,
-    Layout->InitrdBase,
-    Boot.RamdiskSize
-    );
-
+  UnicodeSPrint (Path, sizeof (Path), L"OS\\%s\\dtb.img", Slot->Name);
+  Ready = KblPreparePayload (
+            App,
+            Boot.Kernel,
+            Boot.KernelSize,
+            Boot.Ramdisk,
+            Boot.RamdiskSize,
+            Boot.Cmdline,
+            Path,
+            Layout
+            );
   FreePool (Data);
-  if (DtbData != NULL) {
-    FreePool (DtbData);
+  return Ready;
+}
+
+STATIC
+BOOLEAN
+KblPrepareRecovery (
+  IN  KBL_APP         *App,
+  OUT KBL_LINUX_LAYOUT *Layout
+  )
+{
+  EFI_STATUS              Status;
+  KBL_RECOVERY_RESOURCES  Resources;
+  CHAR8                   Cmdline[512];
+  CHAR8                   Override[512];
+  UINTN                   OverrideSize;
+  BOOLEAN                 Ready;
+
+  Status = KblResourcesLoad (&App->Store, &Resources);
+  if (EFI_ERROR (Status)) {
+    UnicodeSPrint (App->Message, sizeof (App->Message), L"recovery resources not found (%r)", Status);
+    Print (L"KBL: recovery resources not found: %r\n", Status);
+    return FALSE;
   }
-  return TRUE;
+
+  AsciiStrCpyS (Cmdline, sizeof (Cmdline), "androidboot.hardware=qcom");
+  OverrideSize = sizeof (Override);
+  if (!EFI_ERROR (KblResourcesReadCmdline (&App->Store, Override, &OverrideSize))) {
+    AsciiStrCpyS (Cmdline, sizeof (Cmdline), Override);
+  }
+
+  Ready = KblPreparePayload (
+            App,
+            Resources.Kernel,
+            Resources.KernelSize,
+            Resources.Ramdisk,
+            Resources.RamdiskSize,
+            Cmdline,
+            L"KBL\\dtb.img",
+            Layout
+            );
+  KblResourcesFree (&Resources);
+  return Ready;
 }
 
 STATIC
@@ -1092,6 +1164,18 @@ KblAppEntry (
     KblLogSlotImages (App);
   }
 
+  // Always offer the bundled recovery, even without a store.
+  if (App->Store.SlotCount < KBL_STORE_MAX_SLOTS) {
+    KBL_SLOT  *RecoverySlot;
+
+    RecoverySlot = &App->Store.Slots[App->Store.SlotCount++];
+    ZeroMem (RecoverySlot, sizeof (*RecoverySlot));
+    StrCpyS (RecoverySlot->Name, KBL_SLOT_NAME_MAX, L"KBL Recovery");
+    RecoverySlot->HasOs     = TRUE;
+    RecoverySlot->HasData   = TRUE;
+    RecoverySlot->IsRecovery = TRUE;
+  }
+
   App->Screen        = KBL_SCREEN_MENU;
   App->Top           = 0;
   App->ConfirmChoice = 1;
@@ -1131,6 +1215,17 @@ KblAppEntry (
         } else if (Key == KBL_KEY_SELECT) {
           if (App->ConfirmChoice == 0) {
             KBL_LINUX_LAYOUT  Layout;
+
+            if (App->ConfirmRecovery) {
+              Print (L"KBL: recovery requested\n");
+              if (KblPrepareRecovery (App, &Layout)) {
+                KblArmHandoff (App, &Layout);
+              } else {
+                Print (L"KBL: recovery handoff not armed: %s\n", App->Message);
+              }
+              App->Screen = KBL_SCREEN_MESSAGE;
+              break;
+            }
 
             if (!App->Store.Slots[App->Selected].HasData) {
               Print (L"KBL: refused %s: no data image\n", App->Store.Slots[App->Selected].Name);

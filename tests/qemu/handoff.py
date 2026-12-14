@@ -23,6 +23,7 @@ def main() -> int:
     parser.add_argument("--qmp", required=True)
     parser.add_argument("--serial", required=True)
     parser.add_argument("--marker", default="KBL_PROBE_OK")
+    parser.add_argument("--downs", type=int, default=0)
     parser.add_argument("--timeout", type=float, default=180.0)
     args = parser.parse_args()
 
@@ -30,7 +31,10 @@ def main() -> int:
     qmp = Qmp(args.qmp)
     try:
         wait_marker(serial, "KBL_MENU_READY", args.timeout)
-        send(qmp, "ret")  # open confirmation for the first slot
+        for _ in range(args.downs):
+            send(qmp, "down")
+            time.sleep(0.3)
+        send(qmp, "ret")  # open confirmation for the selected entry
         wait_marker(serial, "KBL: confirm", 15)
         send(qmp, "down")  # Cancel -> Boot
         time.sleep(1)
