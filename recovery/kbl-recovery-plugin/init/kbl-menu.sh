@@ -62,16 +62,33 @@ store_mounted() { [ -d "$STORE/OS" ]; }
 
 setup_store() {
   _dev=$(raw_userdata) || { say "userdata partition not found"; return 1; }
-  say "This ERASES the userdata partition and creates the KBL Store:"
-  say "  device: $_dev"
-  ask "Type ERASE to continue: "
-  [ "$_answer" = "ERASE" ] || { say "cancelled"; return 0; }
   mkdir -p "$STORE"
   umount "$STORE" 2>/dev/null
-  mke2fs -t ext4 -L KBLSTORE -F "$_dev" || { say "mkfs failed"; return 1; }
-  mount -o rw "$_dev" "$STORE" || { say "mount failed"; return 1; }
+
+  if mount -o rw "$_dev" "$STORE" 2>/dev/null; then
+    # Keep the existing filesystem (f2fs on a52sxq): no risky reformat.
+    say "mounted the existing filesystem on $_dev (no format)"
+    say "KBL needs userdata for OS/ and DATA/; Android's old content is removed."
+    ask "Wipe the filesystem contents? Type WIPE: "
+    if [ "$_answer" = "WIPE" ]; then
+      rm -rf "$STORE"/* "$STORE"/.[!.]* "$STORE"/..?* 2>/dev/null
+      say "contents wiped"
+    else
+      say "kept existing contents; creating OS/ DATA/ KBL/ alongside"
+    fi
+  else
+    say "no mountable filesystem on $_dev"
+    ask "Format it? [e]xt4 / [f]2fs / [n]o: "
+    case "$_answer" in
+      e|E) mke2fs -t ext4 -L KBLSTORE -F "$_dev" || { say "mkfs failed"; return 1; } ;;
+      f|F) mkfs.f2fs -l KBLSTORE -f "$_dev" || { say "mkfs failed"; return 1; } ;;
+      *) say "cancelled"; return 0 ;;
+    esac
+    mount -o rw "$_dev" "$STORE" || { say "mount failed"; return 1; }
+  fi
+
   mkdir -p "$STORE/OS" "$STORE/DATA" "$STORE/KBL"
-  say "KBL Store created on $_dev"
+  say "KBL Store ready on $_dev"
 }
 
 list_slots() {

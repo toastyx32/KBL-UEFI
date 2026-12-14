@@ -148,7 +148,9 @@ pins EfiFs/GRUB commits and applies the required build fixes. The ext4 driver
 is the vendored EDK2 Ext4Pkg in `third_party/`.
 
 Android's real userdata is usually encrypted (FBE/metadata encryption); KBL can
-read f2fs only when it is not encrypted. Decryption stays TWRP's job.
+read f2fs only when it is not encrypted. The KBL installer repurposes userdata
+anyway (the old Android content is wiped), so encryption only matters when
+migrating existing data; decryption stays TWRP's job.
 
 ## Golden images
 
