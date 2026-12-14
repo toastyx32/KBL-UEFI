@@ -44,6 +44,7 @@ mkdir -p "$WORK/esp/EFI/BOOT"
 "$ROOT/tests/qemu/make-gpt-disk.sh" "$DISK" "$STORE" > "$WORK/disk.log"
 cp "$APP" "$WORK/esp/EFI/BOOT/$( [[ $ARCH == x64 ]] && echo BOOTX64.EFI || echo BOOTAA64.EFI )"
 cp "$EXT4" "$WORK/esp/EFI/BOOT/Ext4Dxe.efi"
+cp "$ROOT/Build/EfiFs/DEBUG_CLANGDWARF/$([[ $ARCH == x64 ]] && echo X64 || echo AARCH64)/f2fs.efi" "$WORK/esp/EFI/BOOT/F2fsDxe.efi"
 
 if [[ $ARCH == x64 ]]; then
   cp "$OVMF_VARS" "$WORK/OVMF_VARS.fd"

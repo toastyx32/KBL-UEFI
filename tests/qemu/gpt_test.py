@@ -32,7 +32,7 @@ def main() -> int:
             if line.startswith("KBL"):
                 print("  " + line)
 
-        assert "KBL: Ext4Dxe loaded" in log, "ext4 driver was not loaded"
+        assert "Ext4Dxe.efi loaded" in log or "F2fsDxe.efi loaded" in log, "no filesystem driver loaded"
         assert "KBL: store on 'userdata'" in log, "store not found on the userdata partition"
         for slot in ("demo-a", "stock", "nodata"):
             assert f"slot {slot} " in log, f"slot {slot} not enumerated"
@@ -43,7 +43,7 @@ def main() -> int:
         send(qmp, "q")  # leave the menu
         time.sleep(1)
         qmp.cmd("quit")
-        print("GPT realistic test: OK (ext4 store on userdata, slots enumerated)")
+        print("GPT realistic test: OK (store on userdata, slots enumerated)")
     finally:
         qmp.close()
     return 0

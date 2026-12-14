@@ -125,20 +125,30 @@ nodes with `dtc` is a test-only workaround for the userspace test, unrelated to
 KBL. The A52s stock kernel was also entered successfully but stays silent on
 QEMU virt, as expected for a platform-specific Samsung kernel.
 
-## GPT / ext4 realistic test
+## GPT / ext4 / f2fs realistic test
 
 Builds a GPT disk with the a52sxq partition layout (real sizes for `boot` 96 MiB,
 `recovery` 78 MiB, `vendor_boot` 96 MiB, `dtbo` 24 MiB, plus scaled `super` and
-`userdata`), puts a real ext4 KBL Store on the `userdata` partition, and boots
-KBL with it:
+`userdata`), puts a real KBL Store on the `userdata` partition (`ext4` by default,
+`f2fs` with `FSTYPE=f2fs`), and boots KBL with it:
 
 ```bash
 tests/qemu/gpt-test.sh x64       # QEMU x86_64 + OVMF, KVM
 tests/qemu/gpt-test.sh aarch64   # QEMU aarch64 + AAVMF, TCG
+
+FSTYPE=f2fs tests/qemu/gpt-test.sh aarch64   # f2fs userdata
 ```
 
-It asserts: `Ext4Dxe loaded`, `store on 'userdata'`, the demo/stock/nodata slots,
-the stock-super tag and the missing-data flag.
+It asserts: the filesystem driver loaded, `store on 'userdata'`, the
+demo/stock/nodata slots, the stock-super tag and the missing-data flag.
+
+The f2fs driver comes from EfiFs (GPL-3.0-or-later, GRUB's read-only f2fs
+driver). Build it with `scripts/build-f2fs-driver.sh AARCH64|X64`; the script
+pins EfiFs/GRUB commits and applies the required build fixes. The ext4 driver
+is the vendored EDK2 Ext4Pkg in `third_party/`.
+
+Android's real userdata is usually encrypted (FBE/metadata encryption); KBL can
+read f2fs only when it is not encrypted. Decryption stays TWRP's job.
 
 ## Golden images
 

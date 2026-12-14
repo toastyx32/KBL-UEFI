@@ -20,6 +20,8 @@ KBL-UEFI would not exist without these projects. All mistakes are ours.
 - **Liberation Fonts** - Liberation Mono glyphs embedded in the KBL menu (SIL OFL 1.1).
   <https://github.com/liberationfonts/liberation-fonts>
 - **EfiFs** (Pete Batard) - UEFI ext4/f2fs drivers from GRUB. <https://github.com/pbatard/EfiFs>
+- **GRUB** - the read-only f2fs driver wrapped by EfiFs. <https://www.gnu.org/software/grub/>
+- **f2fs-tools** - host tools used to create the f2fs test images.
 - **AOSP** - boot image formats, liblp, libsparse, avbtool, mkbootimg.
 - **SimpleInit** (BigfootACA) - UEFI boot menu used by edk2-msm. <https://github.com/BigfootACA/simple-init>
 - **U-Boot** - ABL simulator / payload reference in the test plan.

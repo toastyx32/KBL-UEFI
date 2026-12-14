@@ -912,8 +912,9 @@ KblArmHandoff (
 
 STATIC
 EFI_STATUS
-KblLoadExt4Driver (
-  IN EFI_HANDLE  ImageHandle
+KblLoadFsDriver (
+  IN EFI_HANDLE    ImageHandle,
+  IN CONST CHAR16  *DriverName
   )
 {
   EFI_STATUS                        Status;
@@ -949,7 +950,7 @@ KblLoadExt4Driver (
     if (EFI_ERROR (Fs->OpenVolume (Fs, &Root))) {
       continue;
     }
-    if (EFI_ERROR (Root->Open (Root, &File, L"\\EFI\\BOOT\\Ext4Dxe.efi", EFI_FILE_MODE_READ, 0))) {
+    if (EFI_ERROR (Root->Open (Root, &File, (CHAR16 *)DriverName, EFI_FILE_MODE_READ, 0))) {
       Root->Close (Root);
       continue;
     }
@@ -986,7 +987,7 @@ KblLoadExt4Driver (
     Status = gBS->LoadImage (TRUE, ImageHandle, NULL, Buffer, ReadSize, &DriverHandle);
     if (!EFI_ERROR (Status)) {
       Status = gBS->StartImage (DriverHandle, NULL, NULL);
-      Print (L"KBL: Ext4Dxe loaded (%r)\n", Status);
+      Print (L"KBL: %s loaded (%r)\n", DriverName, Status);
       if (!EFI_ERROR (Status)) {
         // A driver loaded after the block devices were connected is not
         // dispatched automatically: connect it to every block device.
@@ -1049,8 +1050,15 @@ KblAppEntry (
 
   App->StoreFound = !EFI_ERROR (KblStoreFind (&App->Store));
   if (!App->StoreFound) {
-    // The store may live on an ext4 partition (the real userdata layout).
-    if (!EFI_ERROR (KblLoadExt4Driver (ImageHandle))) {
+    // The store may live on an ext4 or f2fs partition (the real userdata
+    // layout). In QEMU the drivers are loaded from the ESP; on the phone they
+    // are part of the KBL firmware volume.
+    if (!EFI_ERROR (KblLoadFsDriver (ImageHandle, L"\\EFI\\BOOT\\Ext4Dxe.efi"))) {
+      App->StoreFound = !EFI_ERROR (KblStoreFind (&App->Store));
+    }
+  }
+  if (!App->StoreFound) {
+    if (!EFI_ERROR (KblLoadFsDriver (ImageHandle, L"\\EFI\\BOOT\\F2fsDxe.efi"))) {
       App->StoreFound = !EFI_ERROR (KblStoreFind (&App->Store));
     }
   }

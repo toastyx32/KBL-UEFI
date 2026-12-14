@@ -14,6 +14,7 @@ set -euo pipefail
 DISK=${1:?usage: make-gpt-disk.sh DISK_IMG STORE_DIR [SCALE]}
 STORE=${2:?usage: make-gpt-disk.sh DISK_IMG STORE_DIR [SCALE]}
 SCALE=${3:-1}
+FSTYPE=${FSTYPE:-ext4}
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -79,7 +80,17 @@ mkbootimg --header_version 3 --kernel "$WORK/kernel" --ramdisk "$WORK/ramdisk" \
 
 OFFSET=$((USERDATA_START * 1024 * 1024))
 BYTES=$((USERDATA_SIZE * 1024 * 1024))
-mke2fs -t ext4 -b 4096 -L KBLSTORE -q -F -d "$STORE" -E offset="$OFFSET" "$DISK" $((BYTES / 4096))
+if [ "$FSTYPE" = "f2fs" ]; then
+  command -v mkfs.f2fs >/dev/null || { echo "mkfs.f2fs missing (f2fs-tools)" >&2; exit 1; }
+  command -v sload.f2fs >/dev/null || { echo "sload.f2fs missing (f2fs-tools)" >&2; exit 1; }
+  truncate -s "$BYTES" "$WORK/userdata.img"
+  mkfs.f2fs -l KBLSTORE -f "$WORK/userdata.img" >/dev/null
+  sload.f2fs -f "$STORE" "$WORK/userdata.img" >/dev/null
+  dd if="$WORK/userdata.img" of="$DISK" bs=1M seek="$USERDATA_START" \
+     conv=notrunc conv=sparse status=none
+else
+  mke2fs -t ext4 -b 4096 -L KBLSTORE -q -F -d "$STORE" -E offset="$OFFSET" "$DISK" $((BYTES / 4096))
+fi
 
-echo "GPT disk: $DISK ($(du -h --apparent-size "$DISK" | cut -f1), userdata at ${USERDATA_START} MiB, ${USERDATA_SIZE} MiB)"
+echo "GPT disk: $DISK ($(du -h --apparent-size "$DISK" | cut -f1), userdata at ${USERDATA_START} MiB, ${USERDATA_SIZE} MiB, $FSTYPE)"
 parted -s "$DISK" unit MiB print | sed -n '/Number/,$p'
