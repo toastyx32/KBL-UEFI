@@ -35,7 +35,7 @@ export PATH=$HOME/.local/qemu-kbl/bin:$PATH
 ```bash
 cd kbl-uefi
 export WORKSPACE=$PWD
-export PACKAGES_PATH=$PWD/edk2:$PWD/kbl:$PWD
+export PACKAGES_PATH=$PWD/edk2:$PWD/kbl:$PWD/third_party:$PWD
 source edk2/edksetup.sh
 
 # AArch64 (real target)
@@ -43,6 +43,11 @@ build -a AARCH64 -t CLANGDWARF -b DEBUG -p KblPkg/KblPkg.dsc -n 4
 # x86_64 (fast KVM logic tests)
 build -a X64 -t CLANGDWARF -b DEBUG -p KblPkg/KblPkg.dsc -n 4
 ```
+
+`third_party/Ext4Pkg` is the vendored EDK2 ext4 read-only driver
+(BSD-2-Clause-Patent, see its `KBL-VENDORED.md`). It builds as `Ext4Dxe.efi`
+next to `KblApp.efi`; the app loads it in QEMU when the KBL Store is on ext4.
+On the phone it is part of the KBL firmware volume.
 
 Outputs:
 
@@ -119,6 +124,21 @@ primecells that abort on probe in this QEMU configuration; disabling those two
 nodes with `dtc` is a test-only workaround for the userspace test, unrelated to
 KBL. The A52s stock kernel was also entered successfully but stays silent on
 QEMU virt, as expected for a platform-specific Samsung kernel.
+
+## GPT / ext4 realistic test
+
+Builds a GPT disk with the a52sxq partition layout (real sizes for `boot` 96 MiB,
+`recovery` 78 MiB, `vendor_boot` 96 MiB, `dtbo` 24 MiB, plus scaled `super` and
+`userdata`), puts a real ext4 KBL Store on the `userdata` partition, and boots
+KBL with it:
+
+```bash
+tests/qemu/gpt-test.sh x64       # QEMU x86_64 + OVMF, KVM
+tests/qemu/gpt-test.sh aarch64   # QEMU aarch64 + AAVMF, TCG
+```
+
+It asserts: `Ext4Dxe loaded`, `store on 'userdata'`, the demo/stock/nodata slots,
+the stock-super tag and the missing-data flag.
 
 ## Golden images
 

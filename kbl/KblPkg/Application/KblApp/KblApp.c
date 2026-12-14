@@ -12,6 +12,7 @@
 **/
 
 #include <Uefi.h>
+#include <Guid/FileInfo.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/UefiLib.h>
 #include <Library/PrintLib.h>
@@ -50,6 +51,7 @@ typedef struct {
   UINTN                  Top;
   UINTN                  ConfirmChoice;   // 0 = Boot, 1 = Cancel
   CHAR16                 Message[192];
+  BOOLEAN                StoreFound;
   BOOLEAN                HasBoot;
   KBL_BOOT_IMAGE         Boot;
   BOOLEAN                HasVendor;
@@ -647,6 +649,7 @@ KblLogSlotImages (
   KBL_BOOT_IMAGE         Boot;
   KBL_VENDOR_BOOT_IMAGE  Vendor;
 
+  Print (L"KBL: store on '%s'\n", App->Store.PartitionName);
   for (Index = 0; Index < App->Store.SlotCount; Index++) {
     Slot = &App->Store.Slots[Index];
     Print (
@@ -907,6 +910,115 @@ KblArmHandoff (
   CpuDeadLoop ();
 }
 
+STATIC
+EFI_STATUS
+KblLoadExt4Driver (
+  IN EFI_HANDLE  ImageHandle
+  )
+{
+  EFI_STATUS                        Status;
+  EFI_HANDLE                        *Handles;
+  UINTN                             HandleCount;
+  UINTN                             Index;
+  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL   *Fs;
+  EFI_FILE_PROTOCOL                *Root;
+  EFI_FILE_PROTOCOL                *File;
+  VOID                             *Buffer;
+  UINTN                             Size;
+  UINTN                             ReadSize;
+  EFI_FILE_INFO                    *Info;
+  UINTN                             InfoSize;
+  EFI_HANDLE                        DriverHandle;
+
+  // Test-only fallback: on the phone Ext4Dxe is part of the KBL firmware.
+  Status = gBS->LocateHandleBuffer (
+                  ByProtocol,
+                  &gEfiSimpleFileSystemProtocolGuid,
+                  NULL,
+                  &HandleCount,
+                  &Handles
+                  );
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  for (Index = 0; Index < HandleCount; Index++) {
+    if (EFI_ERROR (gBS->HandleProtocol (Handles[Index], &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs))) {
+      continue;
+    }
+    if (EFI_ERROR (Fs->OpenVolume (Fs, &Root))) {
+      continue;
+    }
+    if (EFI_ERROR (Root->Open (Root, &File, L"\\EFI\\BOOT\\Ext4Dxe.efi", EFI_FILE_MODE_READ, 0))) {
+      Root->Close (Root);
+      continue;
+    }
+
+    InfoSize = SIZE_OF_EFI_FILE_INFO + 256 * sizeof (CHAR16);
+    Info = AllocatePool (InfoSize);
+    if (Info == NULL || EFI_ERROR (File->GetInfo (File, &gEfiFileInfoGuid, &InfoSize, Info))) {
+      if (Info != NULL) {
+        FreePool (Info);
+      }
+      File->Close (File);
+      Root->Close (Root);
+      continue;
+    }
+
+    Size = (UINTN)Info->FileSize;
+    FreePool (Info);
+    Buffer = AllocatePool (Size);
+    if (Buffer == NULL) {
+      File->Close (File);
+      Root->Close (Root);
+      continue;
+    }
+    ReadSize = Size;
+    Status = File->Read (File, &ReadSize, Buffer);
+    File->Close (File);
+    Root->Close (Root);
+    if (EFI_ERROR (Status)) {
+      FreePool (Buffer);
+      continue;
+    }
+
+    DriverHandle = NULL;
+    Status = gBS->LoadImage (TRUE, ImageHandle, NULL, Buffer, ReadSize, &DriverHandle);
+    if (!EFI_ERROR (Status)) {
+      Status = gBS->StartImage (DriverHandle, NULL, NULL);
+      Print (L"KBL: Ext4Dxe loaded (%r)\n", Status);
+      if (!EFI_ERROR (Status)) {
+        // A driver loaded after the block devices were connected is not
+        // dispatched automatically: connect it to every block device.
+        EFI_HANDLE  *BlockHandles;
+        UINTN       BlockCount;
+        UINTN       BlockIndex;
+
+        if (!EFI_ERROR (
+              gBS->LocateHandleBuffer (
+                    ByProtocol,
+                    &gEfiBlockIoProtocolGuid,
+                    NULL,
+                    &BlockCount,
+                    &BlockHandles
+                    )
+              ))
+        {
+          for (BlockIndex = 0; BlockIndex < BlockCount; BlockIndex++) {
+            gBS->ConnectController (BlockHandles[BlockIndex], NULL, NULL, TRUE);
+          }
+          FreePool (BlockHandles);
+        }
+      }
+    }
+    FreePool (Handles);
+    return Status;
+  }
+
+  FreePool (Handles);
+  return EFI_NOT_FOUND;
+}
+
 EFI_STATUS
 EFIAPI
 KblAppEntry (
@@ -935,8 +1047,16 @@ KblAppEntry (
     return EFI_SUCCESS;
   }
 
-  if (EFI_ERROR (KblStoreFind (&App->Store))) {
+  App->StoreFound = !EFI_ERROR (KblStoreFind (&App->Store));
+  if (!App->StoreFound) {
+    // The store may live on an ext4 partition (the real userdata layout).
+    if (!EFI_ERROR (KblLoadExt4Driver (ImageHandle))) {
+      App->StoreFound = !EFI_ERROR (KblStoreFind (&App->Store));
+    }
+  }
+  if (!App->StoreFound) {
     ZeroMem (&App->Store, sizeof (App->Store));
+    Print (L"KBL: no KBL Store found\n");
   } else {
     VOID    *DefaultData;
     UINTN   DefaultSize;
@@ -960,7 +1080,9 @@ KblAppEntry (
     }
   }
 
-  KblLogSlotImages (App);
+  if (App->StoreFound) {
+    KblLogSlotImages (App);
+  }
 
   App->Screen        = KBL_SCREEN_MENU;
   App->Top           = 0;

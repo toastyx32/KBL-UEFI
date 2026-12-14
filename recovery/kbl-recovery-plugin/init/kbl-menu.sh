@@ -1,10 +1,12 @@
 #!/system/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# kbl-menu - interactive KBL slot menu for the TWRP terminal.
+# kbl-menu - interactive KBL menu for the TWRP terminal.
 #
-# Run from the TWRP terminal ("KBL Menu" button). The KBL Store must be mounted
-# at $KBL_STORE (kbl-recovery-init.sh does this). Stock partition devices are
+# Manages the KBL Store on the userdata partition: set up the filesystem,
+# create/delete OS slots, create/resize data images, import stock Android.
+#
+# Run from the TWRP terminal ("KBL Menu" button). Stock partition devices are
 # available at $STOCK_BYNAME, even after redirection.
 
 set -u
@@ -16,6 +18,18 @@ DATA_SIZE=${KBL_DATA_SIZE:-8G}
 
 say() { printf '%s\n' "$*"; }
 ask() { printf '%s' "$*"; read -r _answer; }
+
+raw_userdata() {
+  if [ -e "$STOCK_BYNAME/userdata" ]; then
+    echo "$STOCK_BYNAME/userdata"
+  elif [ -e /dev/block/by-name/userdata ]; then
+    echo /dev/block/by-name/userdata
+  elif [ -e /dev/block/bootdevice/by-name/userdata ]; then
+    echo /dev/block/bootdevice/by-name/userdata
+  else
+    return 1
+  fi
+}
 
 hdr_version() { od -An -tu4 -j40 -N4 "$1" 2>/dev/null | tr -d ' '; }
 cmdline_of() { dd if="$1" bs=1 skip=44 count=1536 2>/dev/null | tr -d '\000'; }
@@ -42,6 +56,22 @@ tag_stock() {
   dd if=/dev/zero of="$_img" bs=1 seek=44 count=1536 conv=notrunc 2>/dev/null
   printf '%s kbl.super=stock' "$_cmd" | dd of="$_img" bs=1 seek=44 conv=notrunc 2>/dev/null
   say "tagged: $_cmd kbl.super=stock"
+}
+
+store_mounted() { [ -d "$STORE/OS" ]; }
+
+setup_store() {
+  _dev=$(raw_userdata) || { say "userdata partition not found"; return 1; }
+  say "This ERASES the userdata partition and creates the KBL Store:"
+  say "  device: $_dev"
+  ask "Type ERASE to continue: "
+  [ "$_answer" = "ERASE" ] || { say "cancelled"; return 0; }
+  mkdir -p "$STORE"
+  umount "$STORE" 2>/dev/null
+  mke2fs -t ext4 -L KBLSTORE -F "$_dev" || { say "mkfs failed"; return 1; }
+  mount -o rw "$_dev" "$STORE" || { say "mount failed"; return 1; }
+  mkdir -p "$STORE/OS" "$STORE/DATA" "$STORE/KBL"
+  say "KBL Store created on $_dev"
 }
 
 list_slots() {
@@ -71,20 +101,72 @@ list_slots() {
 
 slot_name() { sed -n "${1}p" "$SLOTLIST" 2>/dev/null; }
 
-# Android needs /data, so every slot gets a data image.
+valid_slot_name() {
+  case "$1" in
+    ''|*/*|.*) return 1 ;;
+  esac
+  case "$1" in
+    *[!a-zA-Z0-9._-]*) return 1 ;;
+  esac
+  return 0
+}
+
 create_data_image() {
   _name=$1
+  _size=${2:-$DATA_SIZE}
   _img="$STORE/DATA/$_name/data.img"
   if [ -f "$_img" ]; then
-    say "data image already exists"
+    say "data image already exists ($(du -h "$_img" | cut -f1))"
     return 0
   fi
   mkdir -p "$STORE/DATA/$_name"
-  say "creating $_name data image ($DATA_SIZE)..."
-  truncate -s "$DATA_SIZE" "$_img" 2>/dev/null || \
-    dd if=/dev/zero of="$_img" bs=1 count=0 seek="$DATA_SIZE" 2>/dev/null
+  say "creating $_name data image ($_size)..."
+  truncate -s "$_size" "$_img" 2>/dev/null || \
+    dd if=/dev/zero of="$_img" bs=1 count=0 seek="$_size" 2>/dev/null
   mke2fs -t ext4 -F -q "$_img" >/dev/null 2>&1 || say "warning: mke2fs failed"
   say "created $_img"
+}
+
+resize_data_image() {
+  _name=$1
+  _img="$STORE/DATA/$_name/data.img"
+  [ -f "$_img" ] || { say "no data image"; return 1; }
+  say "current size: $(du -h "$_img" | cut -f1)"
+  ask "New size (e.g. 16G, must be larger): "
+  [ -n "$_answer" ] || return 0
+  truncate -s "$_answer" "$_img" || return 1
+  e2fsck -f -y "$_img" >/dev/null 2>&1
+  resize2fs "$_img" || { say "resize2fs failed"; return 1; }
+  say "resized to $(du -h "$_img" | cut -f1)"
+}
+
+create_slot() {
+  ask "Slot name (a-z, 0-9, . _ -): "
+  valid_slot_name "$_answer" || { say "invalid name"; return 0; }
+  _name=$_answer
+  [ -d "$STORE/OS/$_name" ] && { say "slot exists"; return 0; }
+  mkdir -p "$STORE/OS/$_name"
+  ask "Data image size [${DATA_SIZE}]: "
+  create_data_image "$_name" "${_answer:-$DATA_SIZE}"
+  say "slot $_name created (add boot.img/super.img via flashing)"
+}
+
+delete_slot() {
+  _name=$1
+  say "This deletes OS/$_name and DATA/$_name."
+  ask "Type DELETE to continue: "
+  [ "$_answer" = "DELETE" ] || { say "cancelled"; return 0; }
+  mkdir -p "$STORE/KBL/trash"
+  mv "$STORE/OS/$_name" "$STORE/KBL/trash/OS-$_name-$(date +%s)" 2>/dev/null
+  mv "$STORE/DATA/$_name" "$STORE/KBL/trash/DATA-$_name-$(date +%s)" 2>/dev/null
+  say "slot $_name deleted (moved to KBL/trash)"
+}
+
+space_report() {
+  say "Store: $STORE"
+  df -h "$STORE" 2>/dev/null
+  say ""
+  du -sh "$STORE/OS" "$STORE/DATA" 2>/dev/null
 }
 
 import_stock() {
@@ -111,6 +193,8 @@ slot_actions() {
     say "  4) Show boot.img cmdline"
     say "  5) Tag boot.img as stock-super"
     say "  6) Create data image (Android needs /data)"
+    say "  7) Resize data image"
+    say "  8) Delete slot"
     say "  0) Back"
     ask "Choice: "
     case "$_answer" in
@@ -144,9 +228,9 @@ slot_actions() {
       5)
         [ -f "$STORE/OS/$_name/boot.img" ] && tag_stock "$STORE/OS/$_name/boot.img"
         ;;
-      6)
-        create_data_image "$_name"
-        ;;
+      6) create_data_image "$_name" ;;
+      7) resize_data_image "$_name" ;;
+      8) delete_slot "$_name"; return 0 ;;
       0|"") return 0 ;;
       *) say "unknown choice" ;;
     esac
@@ -154,10 +238,18 @@ slot_actions() {
 }
 
 main() {
-  if [ ! -d "$STORE/OS" ]; then
-    say "KBL Store not found at $STORE (mount userdata first)"
-    return 1
+  if ! store_mounted; then
+    say "KBL Store not mounted at $STORE"
+    say "  1) Set up the KBL Store (ERASES userdata)"
+    say "  q) Exit"
+    ask "Choice: "
+    case "$_answer" in
+      1) setup_store ;;
+      *) return 0 ;;
+    esac
+    store_mounted || return 0
   fi
+  mkdir -p "$STORE/KBL"
 
   while :; do
     say ""
@@ -166,12 +258,16 @@ main() {
     say "=============================="
     list_slots
     say ""
+    say "   n) New slot"
     say "   0) Import stock Android"
+    say "   s) Space report"
     say "   q) Exit"
     ask "Select slot: "
     case "$_answer" in
       q|Q|"") return 0 ;;
+      n|N) create_slot ;;
       0) import_stock ;;
+      s|S) space_report ;;
       *)
         _name=$(slot_name "$_answer")
         if [ -n "$_name" ]; then

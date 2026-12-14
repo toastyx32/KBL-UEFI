@@ -32,3 +32,6 @@
   KblUi
   KblInput
   KblLinuxLoader
+
+[Protocols]
+  gEfiBlockIoProtocolGuid

@@ -26,7 +26,8 @@ CMDLINE=${CMDLINE:-console=ttyAMA0}
 [[ -f "$APP" ]] || { echo "missing $APP (build KblApp first)" >&2; exit 1; }
 
 rm -rf "$WORK"
-mkdir -p "$WORK/esp/EFI/BOOT" "$STORE/OS/target"
+mkdir -p "$WORK/esp/EFI/BOOT" "$STORE/OS/target" "$STORE/DATA/target"
+: > "$STORE/DATA/target/data.img"
 cp "$APP" "$WORK/esp/EFI/BOOT/BOOTAA64.EFI"
 cp "$AAVMF_VARS" "$WORK/AAVMF_VARS.fd"
 

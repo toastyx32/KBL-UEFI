@@ -11,6 +11,7 @@
 
 #define KBL_STORE_MAX_SLOTS  32
 #define KBL_SLOT_NAME_MAX    64
+#define KBL_PARTITION_NAME_MAX 36
 
 typedef struct {
   CHAR16   Name[KBL_SLOT_NAME_MAX];
@@ -20,13 +21,17 @@ typedef struct {
 
 typedef struct {
   EFI_HANDLE  VolumeHandle;
+  CHAR16      PartitionName[KBL_PARTITION_NAME_MAX + 1];
   UINTN       SlotCount;
   KBL_SLOT    Slots[KBL_STORE_MAX_SLOTS];
 } KBL_STORE;
 
 /**
-  Find the first mounted volume that contains an OS/ directory and enumerate
-  its OS/ and DATA/ slot directories.
+  Find a mounted volume that contains an OS/ directory and enumerate its
+  OS/ and DATA/ slot directories.
+
+  A GPT partition named "userdata" is preferred; otherwise the first volume
+  with an OS/ directory is used (QEMU FAT test volumes).
 
   @param[out] Store  Receives the store description.
 

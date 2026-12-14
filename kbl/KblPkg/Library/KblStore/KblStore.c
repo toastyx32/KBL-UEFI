@@ -7,11 +7,14 @@
 
 #include <Uefi.h>
 #include <Protocol/SimpleFileSystem.h>
+#include <Protocol/PartitionInfo.h>
+#include <Protocol/BlockIo.h>
 #include <Guid/FileInfo.h>
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/UefiBootServicesTableLib.h>
+#include <Library/UefiLib.h>
 #include <Library/PrintLib.h>
 #include <Library/KblStore.h>
 
@@ -105,6 +108,43 @@ KblScanTopLevel (
   return EFI_SUCCESS;
 }
 
+STATIC
+VOID
+KblGetPartitionName (
+  IN  EFI_HANDLE  VolumeHandle,
+  OUT CHAR16      *Name,
+  IN  UINTN       NameSize
+  )
+{
+  EFI_STATUS                    Status;
+  EFI_DEVICE_PATH_PROTOCOL      *DevicePath;
+  EFI_HANDLE                    DiskHandle;
+  EFI_PARTITION_INFO_PROTOCOL   *PartitionInfo;
+
+  Name[0] = L'\0';
+  DiskHandle = VolumeHandle;
+
+  Status = gBS->HandleProtocol (VolumeHandle, &gEfiDevicePathProtocolGuid, (VOID **)&DevicePath);
+  if (EFI_ERROR (Status)) {
+    return;
+  }
+  // Walk to the handle that owns the partition node (the BlockIo parent).
+  Status = gBS->LocateDevicePath (&gEfiBlockIoProtocolGuid, &DevicePath, &DiskHandle);
+  if (EFI_ERROR (Status)) {
+    return;
+  }
+
+  Status = gBS->HandleProtocol (DiskHandle, &gEfiPartitionInfoProtocolGuid, (VOID **)&PartitionInfo);
+  if (EFI_ERROR (Status)) {
+    return;
+  }
+  if (PartitionInfo->Type != PARTITION_TYPE_GPT) {
+    return;
+  }
+
+  StrnCpyS (Name, NameSize, PartitionInfo->Info.Gpt.PartitionName, KBL_PARTITION_NAME_MAX);
+}
+
 EFI_STATUS
 KblStoreFind (
   OUT KBL_STORE  *Store
@@ -116,13 +156,19 @@ KblStoreFind (
   UINTN                            Index;
   EFI_SIMPLE_FILE_SYSTEM_PROTOCOL   *Fs;
   EFI_FILE_PROTOCOL                *Root;
+  EFI_FILE_PROTOCOL                *ProbeDir;
   KBL_STORE                        Candidate;
+  KBL_STORE                        Fallback;
+  BOOLEAN                          HaveFallback;
+  CHAR16                           PartitionName[KBL_PARTITION_NAME_MAX + 1];
 
   if (Store == NULL) {
     return EFI_INVALID_PARAMETER;
   }
 
   ZeroMem (Store, sizeof (*Store));
+  ZeroMem (&Fallback, sizeof (Fallback));
+  HaveFallback = FALSE;
   Handles = NULL;
   HandleCount = 0;
 
@@ -151,21 +197,48 @@ KblStoreFind (
     if (EFI_ERROR (Status)) {
       continue;
     }
+    ProbeDir = NULL;
 
     ZeroMem (&Candidate, sizeof (Candidate));
+    KblGetPartitionName (Handles[Index], PartitionName, sizeof (PartitionName));
+    Print (
+      L"KBL: volume %u '%s' OS %r\n",
+      Index,
+      PartitionName,
+      Root->Open (Root, &ProbeDir, L"OS", EFI_FILE_MODE_READ, EFI_FILE_DIRECTORY)
+      );
+    if (ProbeDir != NULL) {
+      ProbeDir->Close (ProbeDir);
+      ProbeDir = NULL;
+    }
     if (!EFI_ERROR (KblScanTopLevel (Root, L"OS", TRUE, &Candidate))) {
       KblScanTopLevel (Root, L"DATA", FALSE, &Candidate);
       Candidate.VolumeHandle = Handles[Index];
-      *Store = Candidate;
-      Root->Close (Root);
-      FreePool (Handles);
-      return EFI_SUCCESS;
+      KblGetPartitionName (Handles[Index], PartitionName, sizeof (PartitionName));
+      StrnCpyS (Candidate.PartitionName, KBL_PARTITION_NAME_MAX, PartitionName, KBL_PARTITION_NAME_MAX - 1);
+
+      if (StrCmp (PartitionName, L"userdata") == 0) {
+        // The real KBL Store on the userdata partition.
+        *Store = Candidate;
+        Root->Close (Root);
+        FreePool (Handles);
+        return EFI_SUCCESS;
+      }
+      if (!HaveFallback) {
+        Fallback     = Candidate;
+        HaveFallback = TRUE;
+      }
     }
 
     Root->Close (Root);
   }
 
   FreePool (Handles);
+
+  if (HaveFallback) {
+    *Store = Fallback;
+    return EFI_SUCCESS;
+  }
   return EFI_NOT_FOUND;
 }
 
