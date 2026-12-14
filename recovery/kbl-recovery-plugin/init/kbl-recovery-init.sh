@@ -35,7 +35,13 @@ log() { echo "[kbl-recovery] $*"; }
 if [ ! -d "$KBL_STORE/OS" ] && [ -e "$KBL_DEV_ROOT/block/by-name/userdata" ]; then
   mkdir -p "$KBL_STORE"
   if mount -o rw "$KBL_DEV_ROOT/block/by-name/userdata" "$KBL_STORE" 2>/dev/null; then
-    log "mounted KBL Store from userdata"
+    if [ -d "$KBL_STORE/OS" ] || [ -d "$KBL_STORE/DATA" ]; then
+      log "mounted KBL Store from userdata"
+    else
+      # Not a KBL store: unmount so TWRP handles /data normally.
+      umount "$KBL_STORE" 2>/dev/null
+      log "userdata is not a KBL Store - left it for TWRP"
+    fi
   else
     log "could not mount the KBL Store (encrypted or unformatted?)"
   fi
