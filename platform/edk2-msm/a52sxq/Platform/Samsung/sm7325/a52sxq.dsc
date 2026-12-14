@@ -26,6 +26,10 @@
   CLANG38:*_*_AARCH64_CC_FLAGS = -DENABLE_SIMPLE_INIT -DENABLE_LINUX_SIMPLE_MASS_STORAGE
 
 [PcdsFixedAtBuild.common]
+  # The SM7325 platform defaults to 8 GiB; use 6 GiB so a 6 GiB phone never
+  # touches non-existent memory (an 8 GiB phone just loses 2 GiB for UEFI).
+  gArmTokenSpaceGuid.PcdSystemMemorySize|0x180000000
+
   gQcomTokenSpaceGuid.PcdMipiFrameBufferWidth|1080
   gQcomTokenSpaceGuid.PcdMipiFrameBufferHeight|2400
 
