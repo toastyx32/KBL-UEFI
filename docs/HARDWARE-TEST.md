@@ -5,86 +5,68 @@
 | Stage | What | State |
 |---|---|---|
 | 1 | Bundled TWRP recovery (theme, KBL menu, flashing redirection) on the recovery partition | ready to flash |
-| 2 | KBL UEFI in `boot` | **blocked**: the a52sxq EDK2 platform port / BootShim / KBL boot image do not exist yet |
+| 2 | KBL UEFI in `boot` (KBL menu) | boot image built (78 MiB), not yet device-tested |
+| 3 | KBL Store / booting an Android slot from KBL | needs userdata repurposed |
 
 Stage 1 does not touch `boot`: normal Android still boots after flashing `recovery`.
-Stage 2 is the risky one.
+Stage 2 overwrites `boot` only; `recovery` and `userdata` are untouched.
+Stage 3 is the only one that changes userdata, and KBL asks for explicit
+confirmation before it does.
+
+## Artifacts (in `out/odin/`, gitignored)
+
+```
+twrp-recovery-a52sxq.tar.md5   # our TWRP with KBL menu + dark-gray theme
+stock-recovery-a52sxq.tar.md5  # stock recovery for restoring
+stock-boot-a52sxq.tar.md5      # stock boot.img for restoring
+kbl-boot-a52sxq.tar.md5        # KBL UEFI boot image (78 MiB boot.img)
+```
+
+Odin: AP slot (never BL for these). Heimdall: flash the extracted image to the
+matching partition (`--RECOVERY` or `--BOOT`).
 
 ## Stage 1 - TWRP recovery
 
-Artifacts (in `out/odin/`, gitignored):
+Flash `twrp-recovery-a52sxq.tar.md5` (AP slot), then boot to recovery (device
+off, hold Volume Up + Power). Check:
 
-```
-twrp-recovery-a52sxq.tar.md5    # our TWRP with KBL menu + dark-gray theme
-stock-recovery-a52sxq.tar.md5   # stock recovery for restoring
-```
-
-Both are Samsung-style `.tar.md5` packages containing `recovery.img`.
-
-Flash with Odin (AP slot, **not** BL) or with Heimdall on Linux:
-
-```bash
-heimdall flash --RECOVERY recovery.img
-```
-
-Then boot to recovery (device off, hold Volume Up + Power; on some builds the
-key combo differs). Things to check:
-
-- TWRP starts, dark-gray theme is visible.
+- TWRP starts with the dark-gray theme.
 - Advanced -> "KBL Menu" opens the terminal and runs `/system/bin/kbl-menu`.
-- `/tmp/recovery.log` shows `[kbl-recovery]` lines from the init hook. With an
-  encrypted stock userdata it should say it could not mount the store and
-  leave userdata to TWRP.
-- The `recovery` partition only: `boot` and `userdata` are untouched.
+- `/tmp/recovery.log` shows `[kbl-recovery]` lines. With encrypted stock
+  userdata the init hook logs that it could not mount the store and leaves
+  userdata to TWRP.
+- Only `recovery` changed: `boot` and `userdata` are untouched.
 
-Restore:
+Restore: `stock-recovery-a52sxq.tar.md5` (AP slot) or the full stock AP.
 
-```bash
-# Odin: AP slot with stock-recovery-a52sxq.tar.md5
-# Heimdall:
-heimdall flash --RECOVERY recovery.img      # the stock image
-```
+## Stage 2 - KBL UEFI in boot
 
-Or flash the full stock AP firmware.
+The boot image is `kbl-boot-a52sxq.tar.md5` (78 MiB boot.img: BootShim +
+SM7325_UEFI firmware with KblApp + the 47 MiB TWRP resource ramdisk). The 96 MiB
+boot partition has ~18 MiB headroom.
 
-## Stage 2 - KBL UEFI (when the platform port exists)
+1. Back up the current boot partition from TWRP:
+   ```bash
+   dd if=/dev/block/by-name/boot of=/sdcard/boot-backup.img bs=1M
+   ```
+2. Flash `kbl-boot-a52sxq.tar.md5` (AP slot).
+3. Reboot. Expected: the KBL UEFI menu appears.
+4. Without a KBL Store it shows the empty menu ("no KBL Store found") - that is
+   the expected result when userdata is kept as-is.
+5. Restore with `stock-boot-a52sxq.tar.md5` (or your kernel's boot image) if
+   needed. Recovery stays available for this even if Android does not boot.
 
-Prerequisites: a working KBL boot image for a52sxq, the stock `boot.img`
-backed up, and full stock firmware for restore.
+Known bring-up risks (first hardware run): the UEFI firmware volume is placed at
+`0xCE000000` by BootShim (no reserved-memory collision was found in the stock
+DTB, but this is not a guarantee), and the SM7325 platform drivers were tuned
+for other OEM devices of the same SoC family.
 
-1. Emulator gate first (no flashing before QEMU boots KBL on a52sxq-like setup).
-2. Odin: flash the KBL boot image to the `boot` partition only.
-3. Keep the stock boot image and the full firmware available.
-4. Reboot; the KBL menu should appear.
-5. Set up the KBL Store from KBL Recovery (explicit `WIPE`), or leave userdata
-   untouched and just look at the UI.
+## Stage 3 - KBL Store
 
-### Boot-only install (the intended workflow)
-
-`recovery` is left alone: KBL never writes it, and a boot-only flash means
-TWRP (or any recovery) is still there to reflash your kernel afterwards.
-
-Restore package (in `out/odin/`, gitignored):
-
-```
-stock-boot-a52sxq.tar.md5   # stock boot.img
-```
-
-Before flashing anything, back up the **current** boot partition from TWRP:
-
-```bash
-dd if=/dev/block/by-name/boot of=/sdcard/boot-backup.img bs=1M
-# restore later:
-dd if=/sdcard/boot-backup.img of=/dev/block/by-name/boot bs=1M
-```
-
-Odin restore: AP slot with `stock-boot-a52sxq.tar.md5` (or your kernel's own
-boot image). Because `recovery` is untouched, you can always boot TWRP to
-reflash boot even if Android no longer boots.
-
-**Blocker:** the KBL boot image for a52sxq does not exist yet - it needs the
-a52sxq EDK2 platform port (edk2-msm SM7325 base), BootShim and the KBL firmware
-volume. Until then there is nothing to flash into `boot`.
+Setting up the store repurposes userdata. The menu can mount the existing
+filesystem and create `OS/`/`DATA/` without formatting, but Android's data will
+no longer be usable as stock data. The `stock` slot (stock kernel + real super)
+can still boot Android afterwards.
 
 ### What the installer and recovery do
 
@@ -101,10 +83,11 @@ volume. Until then there is nothing to flash into `boot`.
 
 - One partition at a time. Never flash `boot` and `recovery` in the same step.
 - Verify the tar contents before flashing: `tar -tf file.tar.md5`, then
-  `kblctl boot info recovery.img`.
-- The recovery image is signed with an AVB **test key**, not Samsung's. With the
-  bootloader unlocked and vbmeta disabled it is normally accepted; if Odin
+  `kblctl boot info boot.img`.
+- The images are signed with an AVB **test key**, not Samsung's. With the
+  bootloader unlocked and vbmeta disabled they are normally accepted; if Odin
   refuses, nothing changes.
 - Battery above 50%, good USB cable, no interruptions.
 - A failed recovery flash is recoverable: the phone still boots Android.
-- A failed `boot` flash is not: you need Odin + stock firmware to recover.
+- A failed `boot` flash is recoverable through the recovery partition or
+  Odin + stock firmware.
