@@ -16,7 +16,7 @@
   SUPPORTED_ARCHITECTURES       = AARCH64
   BUILD_TARGETS                  = DEBUG|RELEASE
   SKUID_IDENTIFIER               = DEFAULT
-  FLASH_DEFINITION               = Platform/Qualcomm/sm7325/sm7325.fdf
+  FLASH_DEFINITION               = Platform/Samsung/sm7325/a52sxq.fdf
   DEVICE_DXE_FV_COMPONENTS       = Platform/Samsung/sm7325/a52sxq.fdf.inc
 
 !include Platform/Qualcomm/sm7325/sm7325.dsc

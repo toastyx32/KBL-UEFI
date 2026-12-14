@@ -5,7 +5,15 @@ Files to copy into an [edk2-msm](https://github.com/edk2-porting/edk2-msm) check
 ```
 configs/devices/a52sxq.conf
 Platform/Samsung/sm7325/a52sxq.dsc
+Platform/Samsung/sm7325/a52sxq.fdf       # KblApp instead of SimpleInit/Shell
 Platform/Samsung/sm7325/a52sxq.fdf.inc
+```
+
+Additional files copied from the device/build (not in the repo):
+
+```
+Platform/Samsung/sm7325/KblApp.efi                    # from the KBL-UEFI build
+Platform/Samsung/sm7325/FdtBlob_compat/a52sxq.dtb     # stock vendor_boot DTB
 ```
 
 The port reuses the existing **SM7325** platform support (the same SoC family as
@@ -40,9 +48,11 @@ Output: `boot-a52sxq.img` in `edk2-msm/out/` (BootShim + UEFI firmware volume).
 ## Status
 
 - [x] Device config, platform DSC/FDF, SM7325 reuse.
-- [ ] Firmware builds.
+- [x] Firmware builds (`SM7325_UEFI.fd`, 32 MiB FD with ~6 MiB used).
+- [x] KblApp replaces SimpleInit/Shell as the UEFI application in the FDF.
 - [ ] Boots on hardware (boot partition only; recovery untouched).
-- [ ] KblApp replaces SimpleInit as the boot manager.
+- [ ] Ext4Dxe/F2fsDxe bundled in the firmware volume.
+- [ ] KBL resource ramdisk (bundled TWRP) consumed by KblApp.
 
 ## Safety
 
