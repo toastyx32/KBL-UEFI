@@ -181,20 +181,15 @@ ZIPFILE=$3
 
 ui_print() { echo "ui_print $1" >&$OUTFD; }
 
-STORE=${KBL_STORE:-/mnt/kbl}
 STOCK=${KBL_STOCK_BYNAME:-/run/kbl/stock/by-name}
 if [ ! -e "$STOCK/boot" ]; then
   STOCK=/dev/block/bootdevice/by-name
 fi
+BOOT_TMP=${KBL_BOOT_TMP:-/sdcard/KBL_tmp}
 
 ui_print "KBL-UEFI installer @KBL_VERSION@"
 ui_print "device check: @KBL_DEVICE@"
 
-if [ ! -d "$STORE/OS" ]; then
-  ui_print "ERROR: KBL Store not mounted at $STORE."
-  ui_print "Boot KBL Recovery and set up the store first (KBL Menu)."
-  exit 1
-fi
 if [ ! -e "$STOCK/boot" ]; then
   ui_print "ERROR: boot partition not found"
   exit 1
@@ -206,11 +201,20 @@ unzip -o "$ZIPFILE" kbl/boot.img -d "$(dirname "$BOOTIMG")" >/dev/null || {
   exit 1
 }
 
-if [ ! -f "$STORE/OS/stock/boot.img" ]; then
-  mkdir -p "$STORE/OS/stock"
-  ui_print "backing up the stock boot image to OS/stock/boot.img"
-  dd if="$STOCK/boot" of="$STORE/OS/stock/boot.img" bs=1M || exit 1
-  sync
+# Keep the pre-KBL boot image. It is imported into the stock OS slot when
+# userdata is turned into the KBL Store.
+if [ -d /sdcard ] && [ -w /sdcard ]; then
+  mkdir -p "$BOOT_TMP"
+  if [ ! -f "$BOOT_TMP/boot.img" ]; then
+    ui_print "backing up boot.img to $BOOT_TMP/boot.img"
+    dd if="$STOCK/boot" of="$BOOT_TMP/boot.img" bs=1M || exit 1
+    sync
+  else
+    ui_print "keeping existing backup $BOOT_TMP/boot.img"
+  fi
+else
+  ui_print "ERROR: /sdcard is not writable - refusing to flash without a boot backup"
+  exit 1
 fi
 
 BOOT_SIZE=$(blockdev --getsize64 "$STOCK/boot")
@@ -224,7 +228,7 @@ fi
 ui_print "writing KBL to the boot partition"
 dd if="$BOOTIMG" of="$STOCK/boot" bs=1M conv=fsync || exit 1
 sync
-ui_print "done. Reboot to KBL. Uninstall: restore OS/stock/boot.img."
+ui_print "done. Reboot to KBL. The stock boot image is in $BOOT_TMP."
 """
 
 _UPDATER_SCRIPT = """# KBL-UEFI installer

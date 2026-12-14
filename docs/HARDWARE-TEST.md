@@ -86,6 +86,17 @@ reflash boot even if Android no longer boots.
 a52sxq EDK2 platform port (edk2-msm SM7325 base), BootShim and the KBL firmware
 volume. Until then there is nothing to flash into `boot`.
 
+### What the installer and recovery do
+
+1. The TWRP installer backs up the current `boot` partition to
+   `/sdcard/KBL_tmp/boot.img` (it never overwrites an existing backup) and then
+   flashes the KBL boot image to `boot`. It does not require the KBL Store.
+2. In recovery, the KBL menu sets up the store. If `/sdcard/KBL_tmp/boot.img`
+   exists it is stashed in `/tmp` first (so a data wipe cannot destroy it), then
+   imported into `OS/stock/boot.img`, tagged `kbl.super=stock` and given a
+   `DATA/stock/data.img`. The stock Android entry then boots the stock kernel
+   with the real `super` partition.
+
 ## Safety rules
 
 - One partition at a time. Never flash `boot` and `recovery` in the same step.

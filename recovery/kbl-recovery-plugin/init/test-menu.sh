@@ -33,3 +33,19 @@ esac
 src_cmdline=$(dd if="$WORK/stock/boot" bs=1 skip=44 count=1536 2>/dev/null | tr -d '\000')
 [ "$src_cmdline" = "console=ttyAMA0" ] || { echo "FAIL: stock source modified" >&2; exit 1; }
 echo "kbl-menu stock import: OK"
+
+# Second scenario: the installer left a boot image in /sdcard/KBL_tmp and the
+# menu imports it into the stock slot.
+mkdir -p "$WORK/store2/OS" "$WORK/tmp"
+cp "$WORK/stock/boot" "$WORK/tmp/boot.img"
+printf 't\nq\n' | KBL_STORE="$WORK/store2" KBL_TMP="$WORK/tmp" KBL_DATA_SIZE=16M \
+  sh "$HERE/kbl-menu.sh" > "$WORK/menu2.log" 2>&1 || true
+tail -6 "$WORK/menu2.log"
+[ -f "$WORK/store2/OS/stock/boot.img" ] || { echo "FAIL: boot from KBL_tmp not imported" >&2; exit 1; }
+[ -s "$WORK/store2/DATA/stock/data.img" ] || { echo "FAIL: stock data image not created" >&2; exit 1; }
+cmdline2=$(dd if="$WORK/store2/OS/stock/boot.img" bs=1 skip=44 count=1536 2>/dev/null | tr -d '\000')
+case "$cmdline2" in
+  *kbl.super=stock*) ;;
+  *) echo "FAIL: imported boot not tagged" >&2; exit 1 ;;
+esac
+echo "kbl-menu KBL_tmp import: OK"

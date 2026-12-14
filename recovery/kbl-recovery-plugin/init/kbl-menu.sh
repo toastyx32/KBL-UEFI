@@ -15,6 +15,7 @@ STORE=${KBL_STORE:-/mnt/kbl}
 STOCK_BYNAME=${KBL_STOCK_BYNAME:-/run/kbl/stock/by-name}
 SLOTLIST=/tmp/kbl-menu-slots
 DATA_SIZE=${KBL_DATA_SIZE:-8G}
+KBL_TMP=${KBL_TMP:-/sdcard/KBL_tmp}
 
 say() { printf '%s\n' "$*"; }
 ask() { printf '%s' "$*"; read -r _answer; }
@@ -65,6 +66,12 @@ setup_store() {
   mkdir -p "$STORE"
   umount "$STORE" 2>/dev/null
 
+  _stash=""
+  if [ -f "$KBL_TMP/boot.img" ]; then
+    _stash=/tmp/kbl-stock-boot.img
+    cp "$KBL_TMP/boot.img" "$_stash" && say "saved the boot backup to $_stash (survives the wipe)"
+  fi
+
   if mount -o rw "$_dev" "$STORE" 2>/dev/null; then
     # Keep the existing filesystem (f2fs on a52sxq): no risky reformat.
     say "mounted the existing filesystem on $_dev (no format)"
@@ -89,6 +96,10 @@ setup_store() {
 
   mkdir -p "$STORE/OS" "$STORE/DATA" "$STORE/KBL"
   say "KBL Store ready on $_dev"
+
+  if [ -n "$_stash" ]; then
+    import_boot_from_tmp "$_stash"
+  fi
 }
 
 list_slots() {
@@ -142,6 +153,26 @@ create_data_image() {
     dd if=/dev/zero of="$_img" bs=1 count=0 seek="$_size" 2>/dev/null
   mke2fs -t ext4 -F -q "$_img" >/dev/null 2>&1 || say "warning: mke2fs failed"
   say "created $_img"
+}
+
+# Import the boot image saved by the KBL installer (/sdcard/KBL_tmp) into
+# the stock OS slot. $1 overrides the source (used after a wipe).
+import_boot_from_tmp() {
+  _src=${1:-$KBL_TMP/boot.img}
+  if [ ! -f "$_src" ]; then
+    say "no boot image at $_src"
+    return 1
+  fi
+  mkdir -p "$STORE/OS/stock"
+  if [ -f "$STORE/OS/stock/boot.img" ]; then
+    say "stock slot already has a boot image - keeping it"
+    return 0
+  fi
+  say "importing stock boot from $_src"
+  cp "$_src" "$STORE/OS/stock/boot.img" || return 1
+  tag_stock "$STORE/OS/stock/boot.img" || return 1
+  create_data_image stock
+  say "stock Android slot ready (real super partition)"
 }
 
 resize_data_image() {
@@ -278,6 +309,7 @@ main() {
     say "   n) New slot"
     say "   0) Import stock Android"
     say "   s) Space report"
+    say "   t) Import stock boot from $KBL_TMP"
     say "   q) Exit"
     ask "Select slot: "
     case "$_answer" in
@@ -285,6 +317,7 @@ main() {
       n|N) create_slot ;;
       0) import_stock ;;
       s|S) space_report ;;
+      t|T) import_boot_from_tmp ;;
       *)
         _name=$(slot_name "$_answer")
         if [ -n "$_name" ]; then
