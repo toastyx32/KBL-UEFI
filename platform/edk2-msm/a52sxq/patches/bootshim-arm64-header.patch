@@ -1,0 +1,27 @@
+diff --git a/tools/BootShim/BootShim.S b/tools/BootShim/BootShim.S
+index f6fe362..ef11a84 100644
+--- a/tools/BootShim/BootShim.S
++++ b/tools/BootShim/BootShim.S
+@@ -7,16 +7,16 @@ _Head:
+ 
+ 	/* Fake Linux kernel header */
+ 
+-_StackBase0: //has to be 0 on some devices
+-	/* Text Offset */
+-	.quad 0
++_StackBase0:
++	/* Text Offset (stock arm64 Image uses 0x80000) */
++	.quad 0x80000
+ 
+ _StackSize0:
+ 	/* Image Size */
+-	.quad 0
++	.quad UEFI_SIZE
+ 
+-	/* Flags */
+-	.quad 0
++	/* Flags: 4K pages, physical placement */
++	.quad 0xA
+ 
+ 	/* Reserved */
+ 	.quad 0

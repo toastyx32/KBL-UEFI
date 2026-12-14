@@ -31,7 +31,7 @@ ErasePolarity = 1
 
 # This one is tricky, it must be: BlockSize * NumBlocks = Size
 BlockSize     = 0x00001000
-NumBlocks     = 0x2000
+NumBlocks     = 0x0800
 
 ################################################################################
 #
@@ -49,7 +49,7 @@ NumBlocks     = 0x2000
 #
 ################################################################################
 
-0x00000000|0x02000000
+0x00000000|0x00800000
 gArmTokenSpaceGuid.PcdFvBaseAddress|gArmTokenSpaceGuid.PcdFvSize
 FV = FVMAIN_COMPACT
 
@@ -212,6 +212,15 @@ READ_LOCK_STATUS   = TRUE
 !endif
 
 # Device specific fdf
+# KBL filesystem drivers (read-only ext4/f2fs for the KBL Store)
+FILE DRIVER = 75F2B676-D73B-45CB-B7C1-303C7F4E6FD6 {
+  SECTION PE32 = Platform/Samsung/sm7325/Ext4Dxe.efi
+}
+
+FILE DRIVER = 3D1F4906-3509-4DD4-8850-70033DE336E4 {
+  SECTION PE32 = Platform/Samsung/sm7325/F2fsDxe.efi
+}
+
 # KBL boot manager (built from the KBL-UEFI repository)
 FILE APPLICATION = a1c7e3f2-58b9-4d06-9e4a-7f2b1c8d5e30 {
   SECTION PE32 = Platform/Samsung/sm7325/KblApp.efi
