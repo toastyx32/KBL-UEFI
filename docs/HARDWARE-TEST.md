@@ -5,7 +5,7 @@
 | Stage | What | State |
 |---|---|---|
 | 1 | Bundled TWRP recovery (theme, KBL menu, flashing redirection) on the recovery partition | ready to flash |
-| 2 | KBL UEFI in `boot` (KBL menu) | boot image built (78 MiB), not yet device-tested |
+| 2 | KBL UEFI in `boot` (KBL menu) | boot image built (70.5 MiB), not yet device-tested |
 | 3 | KBL Store / booting an Android slot from KBL | needs userdata repurposed |
 
 Stage 1 does not touch `boot`: normal Android still boots after flashing `recovery`.
@@ -19,7 +19,7 @@ confirmation before it does.
 twrp-recovery-a52sxq.tar.md5   # our TWRP with KBL menu + dark-gray theme
 stock-recovery-a52sxq.tar.md5  # stock recovery for restoring
 stock-boot-a52sxq.tar.md5      # stock boot.img for restoring
-kbl-boot-a52sxq.tar.md5        # KBL UEFI boot image (78 MiB boot.img)
+kbl-boot-a52sxq.tar.md5        # KBL UEFI boot image (70.5 MiB boot.img)
 ```
 
 Odin: AP slot (never BL for these). Heimdall: flash the extracted image to the
@@ -41,9 +41,9 @@ Restore: `stock-recovery-a52sxq.tar.md5` (AP slot) or the full stock AP.
 
 ## Stage 2 - KBL UEFI in boot
 
-The boot image is `kbl-boot-a52sxq.tar.md5` (78 MiB boot.img: BootShim +
-SM7325_UEFI firmware with KblApp + the 47 MiB TWRP resource ramdisk). The 96 MiB
-boot partition has ~18 MiB headroom.
+The boot image is `kbl-boot-a52sxq.tar.md5` (70.5 MiB boot.img: BootShim +
+SM7325_UEFI firmware with KblApp + Ext4/F2fs drivers + the 39 MiB TWRP resource
+ramdisk). The 96 MiB boot partition has ~25 MiB headroom.
 
 1. Back up the current boot partition from TWRP:
    ```bash

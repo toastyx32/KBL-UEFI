@@ -51,8 +51,8 @@ Output: `boot-a52sxq.img` in `edk2-msm/out/` (BootShim + UEFI firmware volume).
 - [x] Firmware builds (`SM7325_UEFI.fd`, 32 MiB FD with ~6 MiB used).
 - [x] KblApp replaces SimpleInit/Shell as the UEFI application in the FDF.
 - [ ] Boots on hardware (boot partition only; recovery untouched).
-- [ ] Ext4Dxe/F2fsDxe bundled in the firmware volume.
-- [ ] KBL resource ramdisk (bundled TWRP) consumed by KblApp.
+- [x] Ext4Dxe/F2fsDxe bundled in the firmware volume.
+- [x] KBL resource ramdisk (bundled TWRP) consumed by KblApp (KBL Recovery menu entry).
 
 ## Safety
 
