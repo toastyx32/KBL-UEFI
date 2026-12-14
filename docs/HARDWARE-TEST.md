@@ -25,6 +25,15 @@ kbl-boot-a52sxq.tar.md5        # KBL UEFI boot image (70.5 MiB boot.img)
 Odin: AP slot (never BL for these). Heimdall: flash the extracted image to the
 matching partition (`--RECOVERY` or `--BOOT`).
 
+TWRP-flashable zips (in `out/twrp-zips/`, gitignored):
+
+```
+kbl-boot-installer-a52sxq.zip      # backs up boot to /sdcard/KBL_tmp then flashes KBL to boot
+twrp-recovery-installer-a52sxq.zip # flashes our TWRP to recovery
+stock-recovery-restore-a52sxq.zip  # restores stock recovery
+stock-boot-restore-a52sxq.zip      # restores stock boot
+```
+
 ## Stage 1 - TWRP recovery
 
 Flash `twrp-recovery-a52sxq.tar.md5` (AP slot), then boot to recovery (device
@@ -41,9 +50,17 @@ Restore: `stock-recovery-a52sxq.tar.md5` (AP slot) or the full stock AP.
 
 ## Stage 2 - KBL UEFI in boot
 
-The boot image is `kbl-boot-a52sxq.tar.md5` (70.5 MiB boot.img: BootShim +
+The boot image is `kbl-boot-a52sxq.tar.md5` (96 MiB boot.img padded to the
+partition size, with the Samsung `SEANDROIDENFORCE` trailer: BootShim +
 SM7325_UEFI firmware with KblApp + Ext4/F2fs drivers + the 39 MiB TWRP resource
-ramdisk). The 96 MiB boot partition has ~25 MiB headroom.
+ramdisk). Content is ~70.5 MiB, padded to the 96 MiB partition.
+
+First hardware attempt (2026-12-15, user report): the phone stayed on the
+bootloader screen for a long time and then crashed, never reaching the KBL UI.
+The boot image originally lacked the `SEANDROIDENFORCE` trailer and was not
+padded to the partition size; both are now fixed. The remaining hang is most
+likely platform bring-up (memory map / UFS / display) and needs on-device
+iteration.
 
 1. Back up the current boot partition from TWRP:
    ```bash

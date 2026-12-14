@@ -160,14 +160,25 @@ def _kbl_pack_boot(args: argparse.Namespace) -> int:
         ramdisk=Path(args.resources).read_bytes() if args.resources else b"",
         cmdline=args.cmdline or "",
     )
-    data = image.pack()
+    data = bytearray(image.pack())
+    if args.samsung_trailer:
+        # Samsung's bootloader expects this marker after the ramdisk.
+        data += b"SEANDROIDENFORCE"
+    if args.pad_to_max and args.max_size:
+        if len(data) > args.max_size:
+            print(
+                f"kblctl: boot.img is {len(data)} B, larger than the limit {args.max_size} B",
+                file=sys.stderr,
+            )
+            return 1
+        data += b"\0" * (args.max_size - len(data))
     if args.max_size and len(data) > args.max_size:
         print(
             f"kblctl: boot.img is {len(data)} B, larger than the limit {args.max_size} B",
             file=sys.stderr,
         )
         return 1
-    _write(Path(args.out), data)
+    _write(Path(args.out), bytes(data))
     return 0
 
 
@@ -340,6 +351,8 @@ def build_parser() -> argparse.ArgumentParser:
     pack_boot.add_argument("--cmdline", default="")
     pack_boot.add_argument("--header-version", type=int, default=3, choices=(3, 4))
     pack_boot.add_argument("--max-size", type=int, help="fail if the image is larger")
+    pack_boot.add_argument("--samsung-trailer", action="store_true", help="append SEANDROIDENFORCE")
+    pack_boot.add_argument("--pad-to-max", action="store_true", help="pad the image to --max-size")
     pack_boot.add_argument("--work")
     pack_boot.add_argument("-o", "--out", required=True)
     pack_boot.set_defaults(func=_kbl_pack_boot)

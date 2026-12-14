@@ -24,6 +24,7 @@ PYTHONPATH="$ROOT/tools/kblctl" python3 -m kblctl.cli kbl pack-boot \
   --fd "$FD" \
   --resources "$RESOURCES" \
   --max-size "$MAX_SIZE" \
+  --samsung-trailer --pad-to-max \
   -o "$OUT"
 
 echo "KBL boot image: $OUT"
