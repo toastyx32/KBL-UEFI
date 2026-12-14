@@ -97,6 +97,13 @@ READ_LOCK_STATUS   = TRUE
   INF MdeModulePkg/Core/RuntimeDxe/RuntimeDxe.inf
   INF MdeModulePkg/Universal/SecurityStubDxe/SecurityStubDxe.inf
 
+  # KBL hardware bring-up marker: paints the splash framebuffer.
+  FILE DRIVER = d7f1a4c8-2e60-4b93-8a15-5c9d0e3f7b24 {
+    SECTION PE32 = Platform/Samsung/sm7325/KblPaintDxe.efi
+  }
+
+
+
 !if $(SECURE_BOOT_ENABLE) == TRUE
 !include ArmPlatformPkg/SecureBootDefaultKeys.fdf.inc
   INF SecurityPkg/VariableAuthenticated/SecureBootConfigDxe/SecureBootConfigDxe.inf

@@ -45,6 +45,7 @@
 
 [Components]
   KblPkg/Application/KblApp/KblApp.inf
+  KblPkg/Application/KblPaintDxe/KblPaintDxe.inf
   KblPkg/Library/KblCore/KblCore.inf
   KblPkg/Library/KblStore/KblStore.inf
   KblPkg/Library/KblBootImage/KblBootImage.inf
