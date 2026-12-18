@@ -61,6 +61,13 @@ Expected: the stock Limine menu (desktop defaults, font scaled x2) with one
 functionality yet). Report: menu appears / stays on bootloader logo / other, and whether
 volume keys move the selection.
 
+First test result (2026-12-18): no menu - the Silicium logo was followed by its
+"No Operating System Found" screen, i.e. BDS never started Limine (it exhausted the
+MsBootPolicy storage/network options first). The current build launches Limine directly
+from `PlatformBootManagerAfterConsole`, bypassing BootOrder. Diagnostic markers if it
+still fails: magenta block = launching Limine, red block = load failed,
+yellow block = Limine returned. Report which colour/text you see.
+
 Earlier attempts with the first (edk2-msm) implementation stayed on the bootloader screen;
 see [`FINDINGS.md`](FINDINGS.md#12-hardware-test-log).
 

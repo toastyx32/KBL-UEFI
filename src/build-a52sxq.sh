@@ -53,16 +53,18 @@ LIMINE_EFI=$LIMINE_BUILD/bin/BOOTAA64.EFI
 # --- 2. Mu-Silicium patches + Limine file --------------------------------
 echo "==> Mu-Silicium patches"
 cd "$MU"
-PATCH=$ROOT/src/patches/mu-silicium/0001-a52sxq-limine-and-smbios-config.patch
-if git apply --check "$PATCH" 2>/dev/null; then
-  git apply "$PATCH"
-elif git apply -R --check "$PATCH" 2>/dev/null; then
-  echo "    (already applied)"
-else
-  echo "Mu-Silicium tree has unexpected local changes; resolve them first" >&2
-  git status --short >&2
-  exit 1
-fi
+for PATCH in "$ROOT"/src/patches/mu-silicium/*.patch; do
+  if git apply --check "$PATCH" 2>/dev/null; then
+    git apply "$PATCH"
+    echo "    applied $(basename "$PATCH")"
+  elif git apply -R --check "$PATCH" 2>/dev/null; then
+    echo "    (already applied: $(basename "$PATCH"))"
+  else
+    echo "Mu-Silicium tree has unexpected local changes; resolve them first" >&2
+    git status --short >&2
+    exit 1
+  fi
+done
 cp "$LIMINE_EFI" Platforms/Samsung/a52sxqPkg/KblLimine.efi
 
 # The SMBIOS config string in the patch must match src/limine/limine.conf.

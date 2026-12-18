@@ -289,10 +289,15 @@ Facts:
 Build status (2026-12-18): `src/build-a52sxq.sh` builds Limine (unmodified UI, no-mouse stub)
 and Mu-Silicium with KBL patches, producing `out/boot-a52sxq-limine.img` (boot header v1,
 FD at `0x9FD00000`, FVMAIN_COMPACT 56% full) and a TWRP installer zip. Limine sits in the FV
-in the `PcdShellFile` slot (`C57AD6B7-0515-40A8-9D21-551652854E37`, verified in the built FD),
-so BDS runs it as the default FV boot option. Its config is embedded in the SMBIOS Type 11
-OEM string (`timeout: no`, `term_font_scale: 2`, one placeholder entry); the stock desktop
-look is otherwise untouched. Hardware verification is pending.
+in the `PcdShellFile` slot (`C57AD6B7-0515-40A8-9D21-551652854E37`, verified in the built FD).
+First hardware test: BDS never reached it - it exhausted the MsBootPolicy SDD/USB/PXE options
+and `PlatformBootManagerUnableToBoot` showed the Silicium "No Operating System Found" screen
+(the persisted BootOrder/ variable state decides the option order, so the shell-slot option is
+not guaranteed to be tried). Fixed by launching Limine directly from
+`PlatformBootManagerAfterConsole` (patch 0002) with GOP diagnostic markers
+(magenta = launching, red = load failed, yellow = Limine returned). Its config is embedded in
+the SMBIOS Type 11 OEM string (`timeout: no`, `term_font_scale: 2`, one placeholder entry);
+the stock desktop look is otherwise untouched. Hardware verification of patch 0002 pending.
 
 ### Limine
 

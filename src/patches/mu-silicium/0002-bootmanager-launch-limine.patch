@@ -1,0 +1,175 @@
+diff --git a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
+index 077ebd9..fe5ed20 100644
+--- a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
++++ b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
+@@ -18,6 +18,10 @@
+ #include <Library/BootGraphicsLib.h>
+ #include <Library/BootGraphics.h>
+ #include <Library/PrintLib.h>
++#include <Library/UefiLib.h>
++#include <Library/DevicePathLib.h>
++#include <Protocol/FirmwareVolume2.h>
++#include <Protocol/GraphicsOutput.h>
+ 
+ #include <Configuration/BootDevices.h>
+ 
+@@ -98,6 +102,149 @@ PostGopSetup (OUT EFI_GRAPHICS_OUTPUT_PROTOCOL **GopProtocol)
+   *GopProtocol = LocalGopProtocol;
+ }
+ 
++
++//
++// KBL (a52sxq): launch the Limine boot manager directly.
++//
++// Limine (BOOTAA64.EFI) is carried in the FV as the PcdShellFile slot
++// application, but relying on the persisted Boot####/BootOrder variables
++// to reach it proved fragile: variables from a previous firmware can
++// leave the option last (or absent), BDS then exhausts the MsBootPolicy
++// SDD/USB/PXE options and lands in PlatformBootManagerUnableToBoot
++// ("No Operating System Found") without ever starting Limine. Launching
++// it here, once consoles are up, is deterministic and independent of
++// variable state. If Limine fails or returns, normal BDS boot proceeds.
++//
++// Diagnostic markers (GOP blocks, top-left): magenta = launching,
++// red = cannot load, yellow = Limine returned. Remove the stall once
++// Limine boot is confirmed on hardware. [KBL patch]
++//
++STATIC CONST EFI_GUID  mKblLimineFileGuid = {
++  0xC57AD6B7, 0x0515, 0x40A8, { 0x9D, 0x21, 0x55, 0x16, 0x52, 0x85, 0x4E, 0x37 }
++};
++
++STATIC VOID
++KblMark (
++  IN EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop,
++  IN UINT8                         Red,
++  IN UINT8                         Green,
++  IN UINT8                         Blue
++  )
++{
++  EFI_GRAPHICS_OUTPUT_BLT_PIXEL  Pixel;
++
++  if (Gop == NULL || Gop->Blt == NULL) {
++    return;
++  }
++
++  Pixel.Blue     = Blue;
++  Pixel.Green    = Green;
++  Pixel.Red      = Red;
++  Pixel.Reserved = 0;
++  Gop->Blt (Gop, &Pixel, EfiBltVideoFill, 0, 0, 0, 0, 240, 80, 0);
++}
++
++STATIC VOID
++KblLaunchLimine (
++  VOID
++  )
++{
++  STATIC BOOLEAN                     Tried = FALSE;
++  EFI_STATUS                         Status;
++  UINTN                              FvCount;
++  UINTN                              Index;
++  EFI_HANDLE                         *FvHandles;
++  EFI_HANDLE                         ImageHandle;
++  EFI_FIRMWARE_VOLUME2_PROTOCOL      *Fv;
++  MEDIA_FW_VOL_FILEPATH_DEVICE_PATH  FileNode;
++  EFI_DEVICE_PATH_PROTOCOL           *DevicePath;
++  EFI_DEVICE_PATH_PROTOCOL           *FullDevicePath;
++  EFI_GRAPHICS_OUTPUT_PROTOCOL       *Gop;
++  VOID                               *Buffer;
++  UINTN                              Size;
++  UINT32                             AuthenticationStatus;
++  UINTN                              ExitDataSize;
++  CHAR16                             *ExitData;
++  EFI_GRAPHICS_OUTPUT_BLT_PIXEL      White;
++
++  if (Tried) {
++    return;
++  }
++
++  Tried = TRUE;
++
++  White.Blue     = 0xFF;
++  White.Green    = 0xFF;
++  White.Red      = 0xFF;
++  White.Reserved = 0;
++
++  Gop = NULL;
++  Status = gBS->HandleProtocol (gST->ConsoleOutHandle, &gEfiGraphicsOutputProtocolGuid, (VOID **)&Gop);
++  if (EFI_ERROR (Status)) {
++    Status = gBS->LocateProtocol (&gEfiGraphicsOutputProtocolGuid, NULL, (VOID **)&Gop);
++    if (EFI_ERROR (Status)) {
++      Gop = NULL;
++    }
++  }
++
++  // Find the FV holding the Limine application.
++  DevicePath = NULL;
++  Status     = gBS->LocateHandleBuffer (ByProtocol, &gEfiFirmwareVolume2ProtocolGuid, NULL, &FvCount, &FvHandles);
++  if (!EFI_ERROR (Status)) {
++    for (Index = 0; Index < FvCount && DevicePath == NULL; Index++) {
++      Status = gBS->HandleProtocol (FvHandles[Index], &gEfiFirmwareVolume2ProtocolGuid, (VOID **)&Fv);
++      if (EFI_ERROR (Status)) {
++        continue;
++      }
++
++      Buffer = NULL;
++      Size   = 0;
++      Status = Fv->ReadSection (Fv, (EFI_GUID *)&mKblLimineFileGuid, EFI_SECTION_PE32, 0, &Buffer, &Size, &AuthenticationStatus);
++      if (Buffer != NULL) {
++        FreePool (Buffer);
++      }
++
++      if (!EFI_ERROR (Status)) {
++        EfiInitializeFwVolDevicepathNode (&FileNode, (EFI_GUID *)&mKblLimineFileGuid);
++        DevicePath     = DevicePathFromHandle (FvHandles[Index]);
++        FullDevicePath = AppendDevicePathNode (DevicePath, (EFI_DEVICE_PATH_PROTOCOL *)&FileNode);
++        if (FullDevicePath != NULL) {
++          DevicePath = FullDevicePath;
++        }
++      }
++    }
++
++    FreePool (FvHandles);
++  }
++
++  if (DevicePath == NULL) {
++    KblMark (Gop, 0xFF, 0x00, 0x00);
++    AsciiPrintXY (10, 100, &White, NULL, "KBL: Limine FV file not found");
++    gBS->Stall (10000000);
++    return;
++  }
++
++  KblMark (Gop, 0xFF, 0x00, 0xFF);
++  AsciiPrintXY (10, 100, &White, NULL, "KBL: launching Limine...");
++
++  ImageHandle = NULL;
++  Status      = gBS->LoadImage (FALSE, gImageHandle, DevicePath, NULL, 0, &ImageHandle);
++  if (EFI_ERROR (Status)) {
++    KblMark (Gop, 0xFF, 0x00, 0x00);
++    AsciiPrintXY (10, 130, &White, NULL, "KBL: Limine LoadImage failed: %r", Status);
++    gBS->Stall (10000000);
++    return;
++  }
++
++  ExitDataSize = 0;
++  ExitData     = NULL;
++  Status       = gBS->StartImage (ImageHandle, &ExitDataSize, &ExitData);
++
++  KblMark (Gop, 0xFF, 0xFF, 0x00);
++  AsciiPrintXY (10, 130, &White, NULL, "KBL: Limine returned: %r", Status);
++  gBS->Stall (10000000);
++}
++
+ VOID
+ EFIAPI
+ PlatformBootManagerAfterConsole ()
+@@ -128,6 +275,9 @@ PlatformBootManagerAfterConsole ()
+ 
+   // Execute Secondary After Console
+   DeviceBootManagerAfterConsole ();
++
++  // KBL (a52sxq): boot the Limine manager now (see KblLaunchLimine).
++  KblLaunchLimine ();
+ }
+ 
+ VOID
