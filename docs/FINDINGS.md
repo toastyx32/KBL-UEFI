@@ -295,9 +295,19 @@ and `PlatformBootManagerUnableToBoot` showed the Silicium "No Operating System F
 (the persisted BootOrder/ variable state decides the option order, so the shell-slot option is
 not guaranteed to be tried). Fixed by launching Limine directly from
 `PlatformBootManagerAfterConsole` (patch 0002) with GOP diagnostic markers
-(magenta = launching, red = load failed, yellow = Limine returned). Its config is embedded in
-the SMBIOS Type 11 OEM string (`timeout: no`, `term_font_scale: 3`, one placeholder entry);
-the stock desktop look is otherwise untouched. Hardware verification of patch 0002 pending.
+(magenta = launching, red = load failed, yellow = Limine returned). Then Limine itself crashed:
+a synchronous exception after `stage3_common` because `init_bli()` dereferenced a NULL
+`boot_volume` when the config comes from SMBIOS (patch 0003), and a checksum panic because
+`init_config()` is not idempotent and my entry fallback had called `init_config_smbios()` before
+the menu did (patch 0004, non-consuming presence check). The menu then appeared on hardware.
+
+Font size: `TERM_FONT_SCALE` works (verified in QEMU: 800x600 shows 2x glyphs where the default
+would be 1x), but `menu_init_term()` falls back to the tiny UEFI text console whenever the
+terminal is under 40 columns. On 1080x2400, scale 5 gives 27 columns, so every larger scale
+silently reverted to text mode - the "font size does nothing" symptom. Patch 0005 lowers the
+minimum to 20x10 for portrait phones, sets `term_margin: 0`, and replaces the help line with
+`VOLUME Select    POWER Boot` (no E/B/S/U secondary help; there is no keyboard). Final config:
+`term_font_scale: 5` -> 40x80 px glyphs, 27x30 cells on the A52s.
 
 ### Limine
 

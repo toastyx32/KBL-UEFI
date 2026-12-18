@@ -1,8 +1,21 @@
 diff --git a/common/menu.c b/common/menu.c
-index 9de4dc8..05d66c5 100644
+index 9de4dc8..75ac7cd 100644
 --- a/common/menu.c
 +++ b/common/menu.c
-@@ -2193,24 +2193,22 @@ refresh:
+@@ -1513,7 +1513,11 @@ static void menu_init_term(void) {
+ 
+     // Terminal too small for menu, fall back to text console. Checked here so
+     // that a later re-init cannot re-establish a size the menu cannot draw.
+-    if (!quiet && (terms[0]->cols < 40 || terms[0]->rows < 16)) {
++    // KBL a52sxq: portrait phone framebuffers are narrow (1080px) but tall;
++    // a large font scale legitimately yields ~27 cols. The upstream 40-col
++    // minimum silently fell back to the tiny UEFI text console. Lowered
++    // for this device; entries/help are short by design.
++    if (!quiet && (terms[0]->cols < 20 || terms[0]->rows < 10)) {
+ #if defined(BIOS)
+         vga_textmode_init(true);
+ #elif defined(UEFI)
+@@ -2193,24 +2197,22 @@ refresh:
              if (max_entries != 0) {
                  size_t primary_row = 1 + header_offset - (has_secondary_help ? 2 : 0);
                  if (selected_menu_entry->sub == NULL) {
@@ -17,7 +30,7 @@ index 9de4dc8..05d66c5 100644
 -                    }
 +                    /* KBL a52sxq: no keyboard on this device - volume keys
 +                     * navigate, power confirms. (Help text only.) */
-+                    set_cursor_pos_helper((terms[0]->cols - 27) / 2, primary_row);
++                    set_cursor_pos_helper((terms[0]->cols > 27) ? (terms[0]->cols - 27) / 2 : 0, primary_row);
 +                    print("%sVOLUME\e[0m Select    %sPOWER\e[0m Boot",
 +                          interface_help_colour, interface_help_colour);
                  } else {

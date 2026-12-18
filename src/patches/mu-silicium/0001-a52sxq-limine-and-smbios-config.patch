@@ -21,10 +21,10 @@ index b6be4a5..42f1087 100644
  FvAlignment        = 8
  ERASE_POLARITY     = 1
 diff --git a/Silicon/Silicium/SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTable.c b/Silicon/Silicium/SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTable.c
-index fe0c0d9..39e882b 100644
+index fe0c0d9..d776250 100644
 --- a/Silicon/Silicium/SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTable.c
 +++ b/Silicon/Silicium/SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTable.c
-@@ -451,6 +451,38 @@ RegisterSmBiosTables ()
+@@ -451,6 +451,39 @@ RegisterSmBiosTables ()
    // Register Memory Tables
    RegisterTable ((EFI_SMBIOS_TABLE_HEADER *)&mSmBiosType17.Table, mSmBiosType17.Strings, NULL);
    RegisterTable ((EFI_SMBIOS_TABLE_HEADER *)&mSmBiosType19.Table, mSmBiosType19.Strings, NULL);
@@ -38,7 +38,8 @@ index fe0c0d9..39e882b 100644
 +  {
 +    STATIC CONST CHAR8  mKblLimineConfig[] =
 +      "limine:config:timeout: no\n"
-+      "term_font_scale: 8\n"
++      "term_font_scale: 5\n"
++      "term_margin: 0\n"
 +      "/T1\n"
 +      "protocol: efi_chainload\n"
 +      "image_path: /x\n"

@@ -56,7 +56,7 @@ re-clonable.
    prebuilt Qualcomm drivers) and enters DXE/BDS.
 4. **KBL** is Limine's `BOOTAA64.EFI`, placed in the firmware volume in the `PcdShellFile`
    slot so BDS runs it as the default FV boot option. Its config comes from the SMBIOS
-   Type 11 OEM string (the A52s has no ESP); only `timeout: no` and `term_font_scale: 3`
+   Type 11 OEM string (the A52s has no ESP); only `timeout: no` and `term_font_scale: 5`
    are set, everything else is Limine's desktop default look. There is no mouse driver.
    Volume keys navigate through Mu-Silicium's `ButtonsDxe`.
 5. **Target kernel** starts with ABL's DTB (plus KBL's `/chosen` edits), the KBL ramdisk, and
