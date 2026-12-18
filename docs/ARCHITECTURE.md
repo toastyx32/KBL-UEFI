@@ -48,9 +48,10 @@ re-clonable.
 
 1. **ABL** parses `boot.img`, copies the "kernel" and ramdisk, shuts down UEFI boot services and
    jumps to the arm64 Image entry with `x0 = DTB`.
-2. **BootShim** provides that Image header, stashes the DTB pointer, and jumps into the
-   Mu-Silicium firmware volume.
-3. **Mu-Silicium** initializes the SM7325 platform and enters DXE/BDS.
+2. **BootShim** provides that Image header, copies the Mu-Silicium firmware volume to its
+   fixed load address (`0x9FD00000`, 2 MiB on a52sxq), and branches into it.
+3. **Mu-Silicium** initializes the SM7325 platform (`KodiakPkg` plus the a52sxq memory map and
+   prebuilt Qualcomm drivers) and enters DXE/BDS.
 4. **KBL** is a UEFI application dispatched by BDS. It enumerates the KBL Store on `userdata`,
    renders the menu (Limine-derived terminal/gterm), and loads the selected entry with the
    Limine-derived arm64 handoff.

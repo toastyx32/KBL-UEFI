@@ -189,6 +189,9 @@ Free gaps of at least 16 MiB found in the same map: `0x83600000` (49 MiB), `0x9C
 Notes:
 
 - The firmware volume at `0xCE000000` did not collide with any reserved region.
+- Mu-Silicium's proven a52sxq layout is different and also safe: UEFI FD `0x9FD00000`
+  (2 MiB), SEC heap `0x9FF00000`, stack `0x9FF90000`, log buffer `0x9FFF7000` - all inside the
+  free gap between `0x9C700000` and `0xB0400000`.
 - The framebuffer address `0xE1000000` **is** inside `splash_region` - intentional for the
   splash-paint diagnostic (writing there only changes the displayed image).
 - `HYP_CMA` is also reserved; its size is not in the excerpt used above.
@@ -309,7 +312,47 @@ Facts:
 
 ### Mu-Silicium
 
-<!--- musilicium --->
+- Surveyed checkout: `external/Mu-Silicium`, shallow `main` commit `0842714`.
+  License: **BSD-2-Clause** for the tree; drivers under `GPLDrivers`/`GPLApplications`/
+  `GPLLibrary` are GPL-2.0-or-later (see its `README.md` and `LICENSE`).
+- **a52sxq is a supported, Active device**: `Platforms/Samsung/a52sxqPkg/`
+  (`a52sxq.dsc`, `a52sxq.fdf`, `DeviceBuild.py`, `ConfigurationMapLib`, `MemoryMapLib`),
+  plus `Resources/Configs/a52sxq.toml`, `Resources/DTBs/a52sxq.dts/.dtb` and an entry in
+  `Status.md` (State: Active). Not to be confused with `a52qPkg` (A52 4G, SM7125).
+- SoC package is `Silicon/Qualcomm/KodiakPkg` (**Kodiak = SM7325**), shared with Xiaomi
+  `lisa` and Nothing `spacewar`. GIC distributor `0x17A00000`.
+- **UEFI loading** (`Resources/Configs/a52sxq.toml`):
+
+  ```toml
+  [boot_shim]
+  requires_kernel_header = true
+  [uefi_fd]
+  base = 0x9FD00000
+  size = 0x200000
+  [boot_image_kernel]
+  kernel_compression = "gzip"
+  append_dtb         = true
+  [boot_image]
+  header_version = 1
+  ```
+
+  `BootShim.S` carries an arm64 Image header, copies exactly `FD_SIZE` bytes of payload to
+  `FD_BASE` and branches there. The UEFI FD is at **`0x9FD00000`, 2 MiB** (inside the free gap
+  found in the stock DTB map). The boot image is **header v1**: kernel =
+  `gzip(BootShim + SILICIUM_UEFI.fd)` with `a52sxq.dtb` appended, ramdisk = a 5-byte dummy.
+  With mkbootimg defaults the kernel lands at `0x10008000`, tags at `0x10000100`, ramdisk at
+  `0x11000000`.
+- `MemoryMapLib` reserves the UEFI FD (`0x9FD00000`+2 MiB), SEC heap (`0x9FF00000`), stack
+  (`0x9FF90000`) and log buffer (`0x9FFF7000`); `PcdSystemMemoryBase` is `0x80000000`.
+  SEC enters at `0x9FD00000`, sets `SP = 0x9FFD0000`, and calls `SecEntry`.
+- Drivers: `SimpleFbDxe` for display (`USE_CUSTOM_DISPLAY_DRIVER = 0`; "Display Reserved"
+  `0xE1000000`, 1080x2400), prebuilt Qualcomm `UFSDxe`, USB device mode (host mode does not
+  work), and Samsung prebuilts (`CcicDxe`, `RedriverDxe`, `MuicDxe`, `ChgDxe`).
+- Build: `build_uefi.py` + per-platform `DeviceBuild.py` (edk2toolext/stuart, CLANGPDB,
+  `aarch64-linux-gnu-` prefix), `setup_env.sh` for host packages. EDK2 base is **Project Mu**
+  (`mu_basecore` `release/202608`, `mu_plus`, `mu_oem_sample`), with `Binaries` and
+  `Silicium-ACPI` submodules. `build_active_devices.sh` builds every Active device from
+  `Status.md`.
 
 ## 14. Open questions
 

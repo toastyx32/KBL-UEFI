@@ -72,11 +72,15 @@ git clone --recursive https://github.com/toastyx32/KBL-UEFI
 Upstream builds live in their own trees:
 
 ```bash
-# Mu-Silicium (see its Building.md)
-cd external/Mu-Silicium && ./build_uefi.py ...
+# Mu-Silicium (device entry: a52sxq; see its Building.md)
+cd external/Mu-Silicium
+./setup_env.sh -p apt                 # install host packages (distro-specific)
+git submodule update --init --recursive
+./build_uefi.py -d a52sxq -r RELEASE  # writes Mu-a52sxq.img
 
 # Limine
-cd external/limine && ./bootstrap && ./configure --enable-uefi-aarch64 && make
+cd external/limine
+./bootstrap && ./configure --enable-uefi-aarch64 && make
 ```
 
 The KBL build wrapper is being rebuilt together with `src/`; see [`docs/PLAN.md`](docs/PLAN.md).

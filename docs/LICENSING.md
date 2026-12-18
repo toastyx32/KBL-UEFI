@@ -5,21 +5,21 @@ truthfully cover the whole boot image; each component keeps its own.
 
 | Component | License | Source |
 |---|---|---|
-| KBL's own UEFI app | GPL-3.0-or-later | this repo (`LICENSE`) |
-| EDK2 core | BSD-2-Clause-Patent | tianocore/edk2 |
-| edk2-msm platform | BSD-2-Clause; GPL-2.0 drivers | edk2-porting/edk2-msm |
-| Qualcomm ABL-derived code | BSD-3-Clause (per file) | CodeAurora |
+| KBL's own code | GPL-3.0-or-later | this repo (`LICENSE`) |
+| Mu-Silicium platform | BSD-2-Clause; GPL-2.0-or-later for `GPLDrivers`/`GPLApplications`/`GPLLibrary` | Project-Silicium/Mu-Silicium |
+| Project Mu / EDK2 core | BSD-2-Clause-Patent | microsoft/mu_basecore, tianocore/edk2 |
+| Limine | BSD-2-Clause | limine-bootloader/limine |
 | Linux kernel / recovery kernel | GPL-2.0 | kernel.org |
 | TWRP-derived recovery | Apache-2.0 + GPL-3.0 mix | TeamWin |
-| EfiFs (optional ext4/f2fs driver) | GPL-3.0-or-later | pbatard/EfiFs |
 | AOSP tools (mkbootimg, liblp, libsparse, avbtool) | Apache-2.0 | AOSP |
-| Liberation Mono glyph atlas (via rEFInd) | OFL-1.1 | rEFInd / Liberation Fonts |
-| EFIDroid libboot | Apache-2.0 | efidroid |
-| MultiROM-derived pieces | GPL-2.0 | Tasssadar/multirom |
+
+Third-party components bundled by the upstream bases keep their own licenses: Limine lists
+its dependencies in `external/limine/3RDPARTY.md` (PicoEFI, Flanterm, libfdt, stb, ...),
+Mu-Silicium's are listed in its tree.
 
 ## Rules
 
-1. Every source file carries an SPDX header.
+1. Every source file we write carries an SPDX header.
 2. GPL-2.0-only code and GPL-3.0 code are never statically linked into the same binary. They are
    separate executables or loadable drivers in the same image (aggregation).
 3. Qualcomm firmware blobs are not redistributed. Build against the user's device firmware.
