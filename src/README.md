@@ -14,9 +14,13 @@ carried with KBL modifications; the UEFI platform is **Mu-Silicium**.
 | Patch | What |
 |---|---|
 | `0001-portrait-metrics.patch` | bigger icons/text/power labels for a 1080x2400 portrait panel |
-| `0002-vertical-menu.patch` | entries as a vertical list of `[icon] [name]` rows instead of a horizontal icon row; page size from usable height |
-| `0003-hardware-buttons.patch` | volume up/down moves the selection, left/right switches to the power column, F1/F2 fallback |
+| `0002-vertical-menu.patch` | entries as a vertical list of `[icon] [name]` rows instead of a horizontal icon row; page size from usable height; black background; extra title padding; Power Off / Reboot buttons under the list; No/Yes confirmation dialog before booting, powering off or rebooting |
+| `0003-hardware-buttons.patch` | volume up/down walks the entries then the buttons, left/right switches groups, F1/F2 fallback; power/Esc never blanks the screen or enters rescue |
 | `0004-embedded-config.patch` | built-in `boot.conf` fallback (the A52s has no ESP) |
+| `0005-menu-state.patch` | `gui_state_t` fields for the action buttons and confirmation dialog |
+
+A wallpaper/background option for KBL Recovery can be added later through Visor's existing
+`background = <path>` config key once recovery boots and can provide a filesystem with assets.
 
 The menu is built with `PROFILE=custom FEATURES=gui,fade,discover`: no pointer
 (there is no mouse), no audio, blur, editor, snapshots, LUKS, TPM, etc.

@@ -1,8 +1,8 @@
 diff --git a/src/gui/gui_menu.c b/src/gui/gui_menu.c
-index b3c0e19..22fec3e 100644
+index b3c0e19..867003a 100644
 --- a/src/gui/gui_menu.c
 +++ b/src/gui/gui_menu.c
-@@ -1,308 +1,200 @@
+@@ -1,308 +1,201 @@
  /* gui_menu.c - entry row layout and the main menu paint */
  #include "gui_internal.h"
  
@@ -64,7 +64,8 @@ index b3c0e19..22fec3e 100644
 -    INTN header_end = header_box(state, &hx, &hy, &hw, &hh) ? hy + hh : 0;
 -    if (adjusted - above < header_end + 12) return (UINTN)center;
 -    return (UINTN)adjusted;
-+    return state->screen_height / 8;
++    /* Leave clear space between the title and the first boot option. */
++    return state->screen_height / 6;
  }
  
 -static UINTN row_width(gui_state_t *state, UINTN max_ei, UINTN name_px) {
@@ -116,8 +117,16 @@ index b3c0e19..22fec3e 100644
 +    UINTN fit = (bottom > top && pitch) ? (bottom - top) / pitch : 1;
 +    fit = clamp_uintn(fit, 1, 12);
 +    return clamp_uintn(state->per_page ? state->per_page : fit, 1, fit);
-+}
-+
+ }
+ 
+-static UINTN entry_name_cap(gui_state_t *state, UINTN n, UINTN spacing,
+-                            UINTN max_ei, UINTN name_px) {
+-    if (!n) return 1;
+-    UINTN width = row_width(state, max_ei, name_px);
+-    UINTN reserved = (n - 1) * spacing;
+-    if (state->entry_count > menu_page_size(state))
+-        reserved += 2 * (nav_gap(spacing) + 32);
+-    return width > reserved + n ? (width - reserved) / n : 1;
 +void change_menu_page(gui_state_t *state, int step) {
 +    UINTN per_page = menu_page_size(state);
 +    UINTN first = state->selected / per_page * per_page;
@@ -129,14 +138,9 @@ index b3c0e19..22fec3e 100644
 +    state->timeout_active = 0;
  }
  
--static UINTN entry_name_cap(gui_state_t *state, UINTN n, UINTN spacing,
--                            UINTN max_ei, UINTN name_px) {
--    if (!n) return 1;
--    UINTN width = row_width(state, max_ei, name_px);
--    UINTN reserved = (n - 1) * spacing;
--    if (state->entry_count > menu_page_size(state))
--        reserved += 2 * (nav_gap(spacing) + 32);
--    return width > reserved + n ? (width - reserved) / n : 1;
+-static UINTN row_icon_size(gui_state_t *state, boot_entry_t *e, UINTN base, UINTN cap) {
+-    UINTN size = menu_icon_size(state, e, base);
+-    return size < cap ? size : cap;
 +typedef struct {
 +    INTN x, y, w, h;
 +    INTN icon, icon_x, icon_y;
@@ -162,14 +166,6 @@ index b3c0e19..22fec3e 100644
 +    r->name_x = r->icon_x + r->icon + 24;
  }
  
--static UINTN row_icon_size(gui_state_t *state, boot_entry_t *e, UINTN base, UINTN cap) {
--    UINTN size = menu_icon_size(state, e, base);
--    return size < cap ? size : cap;
-+static UINTN kbl_name_room(kbl_row_t *r) {
-+    INTN right = r->x + r->w - 24;
-+    return right > r->name_x ? (UINTN)(right - r->name_x) : 0;
- }
- 
 -static UINTN entry_slot_width(gui_state_t *state, boot_entry_t *e,
 -                              UINTN icon_size, UINTN name_px,
 -                              UINTN name_cap) {
@@ -177,6 +173,17 @@ index b3c0e19..22fec3e 100644
 -    if (state->show_names && e && e->name) {
 -        UINTN nw = text_fit_width_px(e->name, name_px, name_cap, NULL);
 -        if (nw > w) w = nw;
+-    }
+-    return w;
++static UINTN kbl_name_room(kbl_row_t *r) {
++    INTN right = r->x + r->w - 24;
++    return right > r->name_x ? (UINTN)(right - r->name_x) : 0;
+ }
+ 
+-static void calc_row_layout(gui_state_t *state, UINTN start, UINTN n,
+-                            UINTN sel_local, UINTN is, UINTN isp, UINTN name_px, UINTN name_cap,
+-                            UINTN *total_w, INTN *sel_left, UINTN *sel_ei) {
+-    UINTN x = 0;
 +static void kbl_draw_rows(gui_state_t *state, UINTN start, UINTN n,
 +                          UINTN sel_local, INTN master) {
 +    if (n == 0) return;
@@ -192,14 +199,8 @@ index b3c0e19..22fec3e 100644
 +        fill_round_rect(state, sel.x + 24, sel.y + sel.h - 8,
 +                        sel.w - 48, 6, 3, state->underline_color,
 +                        (UINT8)(230 * master / 255));
-     }
--    return w;
--}
- 
--static void calc_row_layout(gui_state_t *state, UINTN start, UINTN n,
--                            UINTN sel_local, UINTN is, UINTN isp, UINTN name_px, UINTN name_cap,
--                            UINTN *total_w, INTN *sel_left, UINTN *sel_ei) {
--    UINTN x = 0;
++    }
++
      boot_entry_t *e = entry_at(state, start);
 -    *total_w = 0;
 -    *sel_left = 0;
@@ -460,7 +461,125 @@ index b3c0e19..22fec3e 100644
  }
  
  typedef struct {
-@@ -572,11 +464,6 @@ void gui_draw_menu(gui_state_t *state, int partial) {
+@@ -521,9 +414,108 @@ static void draw_selection(gui_state_t *state, const INTN *pose, INTN ul_th, INT
+                     state->underline_color, (UINT8)(230 * alpha / 255));
+ }
+ 
++
++/* --- KBL: action buttons under the entry list ------------------------- */
++static UINTN kbl_buttons_top(gui_state_t *state) {
++    UINTN name = menu_name_size(state);
++    UINTN h = name + 48;
++    UINTN bottom = menu_list_bottom(state);
++    return bottom > h ? bottom - h : 0;
++}
++
++static void kbl_action_rect(gui_state_t *state, UINTN i, INTN *x, INTN *y,
++                            INTN *w, INTN *h) {
++    INTN margin = (INTN)clamp_uintn(state->screen_width / 24, 24, 56);
++    INTN gap = 24;
++    *w = ((INTN)state->screen_width - 2 * margin - gap) / 2;
++    *h = (INTN)menu_name_size(state) + 48;
++    *x = margin + (INTN)i * (*w + gap);
++    *y = (INTN)kbl_buttons_top(state);
++}
++
++static void kbl_draw_actions(gui_state_t *state, INTN master) {
++    static const CHAR16 *labels[2] = { L"Power Off", L"Reboot" };
++    UINTN name = menu_name_size(state);
++
++    for (UINTN i = 0; i < 2; i++) {
++        INTN x, y, w, h;
++        kbl_action_rect(state, i, &x, &y, &w, &h);
++        int focused = state->kbl_focus == 1 && state->kbl_action == (int)i;
++
++        if (focused)
++            fill_round_rect(state, x - 5, y - 5, w + 10, h + 10, 22,
++                            state->underline_color, (UINT8)master);
++        fill_round_rect(state, x, y, w, h, 18,
++                        (color_t){ 34, 34, 50 }, (UINT8)(master * 235 / 255));
++
++        color_t col = focused ? state->name_color : (color_t){ 150, 150, 170 };
++        CHAR16 *label = (CHAR16 *)labels[i];
++        UINTN tw = text_width_px(label, name);
++        draw_text_px_a(state, label, x + (w - (INTN)tw) / 2,
++                       y + (h - (INTN)name) / 2, col, name, master);
++    }
++}
++
++/* --- KBL: confirmation dialog ---------------------------------------- */
++static void kbl_confirm_text(gui_state_t *state, CHAR16 *buf, UINTN len) {
++    if (state->kbl_confirm == 1) {
++        boot_entry_t *e = entry_at(state, state->selected);
++        SPrint(buf, len, L"Boot \"%s\"?", (e && e->name) ? e->name : L"entry");
++    } else if (state->kbl_confirm == 2) {
++        SPrint(buf, len, L"Power off?");
++    } else {
++        SPrint(buf, len, L"Reboot?");
++    }
++}
++
++static void kbl_draw_confirm(gui_state_t *state) {
++    if (!state->kbl_confirm) return;
++
++    CHAR16 msg[192];
++    kbl_confirm_text(state, msg, sizeof(msg));
++
++    fill_rect_alpha(state, 0, 0, state->screen_width, state->screen_height,
++                    COLOR_BLACK, 170);
++
++    INTN pw = (INTN)state->screen_width * 4 / 5;
++    INTN ph = (INTN)state->screen_height / 4;
++    if (ph < 380) ph = 380;
++    INTN px = ((INTN)state->screen_width - pw) / 2;
++    INTN py = ((INTN)state->screen_height - ph) / 2;
++
++    fill_round_rect(state, px, py, pw, ph, 32, (color_t){ 28, 28, 42 }, 255);
++    fill_round_rect(state, px + 32, py + 26, pw - 64, 8, 4,
++                    state->underline_color, 255);
++
++    UINTN tpx = default_name_px(state) + 8;
++    UINTN tw = text_width_px(msg, tpx);
++    draw_text_px(state, msg, px + (pw - (INTN)tw) / 2, py + 80,
++                 state->name_color, tpx);
++
++    static const CHAR16 *opts[2] = { L"No", L"Yes" };
++    INTN ow = (pw - 3 * 30) / 2;
++    INTN oh = (INTN)default_name_px(state) + 40;
++    INTN oy = py + ph - oh - 40;
++
++    for (UINTN i = 0; i < 2; i++) {
++        INTN ox = px + 30 + (INTN)i * (ow + 30);
++        int focused = (state->kbl_confirm_yes != 0) == (i == 1);
++        if (focused)
++            fill_round_rect(state, ox - 4, oy - 4, ow + 8, oh + 8, 18,
++                            state->underline_color, 255);
++        fill_round_rect(state, ox, oy, ow, oh, 14, (color_t){ 44, 44, 62 }, 255);
++        UINTN lw = text_width_px((CHAR16 *)opts[i], default_name_px(state));
++        draw_text_px(state, (CHAR16 *)opts[i],
++                     ox + (ow - (INTN)lw) / 2,
++                     oy + (oh - (INTN)default_name_px(state)) / 2,
++                     focused ? state->name_color : (color_t){ 160, 160, 180 },
++                     default_name_px(state));
++    }
++}
++
+ void gui_draw_menu(gui_state_t *state, int partial) {
+ 
+-    layout_power(state);
++    if (state->kbl_confirm) partial = 0;
+     state->page_hit[0] = state->page_hit[1] = (gui_rect_t){0};
+     for (UINTN i = 0; i < 4; i++) state->alternate_hit[i] = (gui_rect_t){0};
+ 
+@@ -540,7 +532,6 @@ void gui_draw_menu(gui_state_t *state, int partial) {
+ 
+         draw_header(state);
+ 
+-        draw_power_actions(state, -1, 0);
+ 
+         if (state->scene_cache) {
+             CopyMem(state->scene_cache, state->backbuffer, px * sizeof(UINT32));
+@@ -572,11 +563,6 @@ void gui_draw_menu(gui_state_t *state, int partial) {
          state->clock_drawn = 0;
      }
  
@@ -472,7 +591,7 @@ index b3c0e19..22fec3e 100644
      UINTN per_page = menu_page_size(state);
      UINTN page = state->entry_count ? state->selected / per_page : 0;
      UINTN page_start = page * per_page;
-@@ -584,333 +471,38 @@ void gui_draw_menu(gui_state_t *state, int partial) {
+@@ -584,333 +570,38 @@ void gui_draw_menu(gui_state_t *state, int partial) {
      if (page_n > per_page) page_n = per_page;
      UINTN sel_local = state->selected - page_start;
  
@@ -562,12 +681,7 @@ index b3c0e19..22fec3e 100644
 -
 -    int animate = gui_animation_on(state);
 -    int N = state->anim_frames; if (N < 2) N = 2;
-+    state->band_n = 2;
-+    state->band_y[0] = (INTN)menu_list_top(state) - 8;
-+    state->band_h[0] = (INTN)(menu_list_bottom(state) - menu_list_top(state)) + 16;
-+    state->band_y[1] = (INTN)state->pwr_y0 - 8;
-+    state->band_h[1] = (INTN)(state->pwr_y1 - state->pwr_y0) + 16;
- 
+-
 -    int first = !state->anim_init;
 -    if (!animate) {
 -        state->page_anim = 0;
@@ -600,7 +714,12 @@ index b3c0e19..22fec3e 100644
 -        INTN fout = 255 - fin;
 -
 -        update_menu_bands(state, bands, band_count, (INTN)ul_th, 1);
--
++    state->band_n = 2;
++    state->band_y[0] = (INTN)menu_list_top(state) - 8;
++    state->band_h[0] = (INTN)(menu_list_bottom(state) - menu_list_top(state)) + 16;
++    state->band_y[1] = (INTN)state->pwr_y0 - 8;
++    state->band_h[1] = (INTN)(state->pwr_y1 - state->pwr_y0) + 16;
+ 
 -        UINTN old_start = state->page_old * per_page;
 -        UINTN old_n = state->entry_count - old_start;
 -        if (old_n > per_page) old_n = per_page;
@@ -803,7 +922,7 @@ index b3c0e19..22fec3e 100644
 -            draw_center_info(state, se, ci_top, name_px, 255);
 -        }
 -    }
-+    draw_power_actions(state, focused_power_action(state), 1);
++    kbl_draw_actions(state, 255);
  
 -    if (ci_e && (state->version_mode || state->snap_mode) && !state->ver_fading)
 -        draw_alternate_buttons(state, ci_e);
@@ -826,3 +945,10 @@ index b3c0e19..22fec3e 100644
  
      if (partial) return;
  
+@@ -937,4 +628,6 @@ void gui_draw_menu(gui_state_t *state, int partial) {
+             draw_text_px(state, buf, cx, cy, state->fg_color, countdown_px);
+         }
+     }
++
++    kbl_draw_confirm(state);
+ }

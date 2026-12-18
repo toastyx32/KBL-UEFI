@@ -1,0 +1,17 @@
+diff --git a/src/include/gui.h b/src/include/gui.h
+index 2450553..dead434 100644
+--- a/src/include/gui.h
++++ b/src/include/gui.h
+@@ -194,6 +194,12 @@ typedef struct gui_state {
+     int running;
+     int action;
+ 
++    /* KBL: action buttons under the entry list and the confirmation dialog. */
++    int kbl_focus;        /* 0 = boot entries, 1 = action buttons */
++    int kbl_action;       /* 0 = Power Off, 1 = Reboot */
++    int kbl_confirm;      /* 0 = none, 1 = boot entry, 2 = power off, 3 = reboot */
++    int kbl_confirm_yes;  /* 0 = No (default), 1 = Yes */
++
+     int   focus;
+     int   prev_focus;
+     UINTN power_sel;

@@ -319,9 +319,10 @@ by Visor; the detailed Limine survey is in git history.
   lib gnuefi`), then `make ARCH=aarch64 PROFILE=custom FEATURES=gui,fade,discover` →
   `visor_aa64.efi`.
 - KBL changes (`src/visor/patches/`): portrait metrics (patch 0001), a vertical row list
-  `[icon] [name]` using the full screen height (0002), vertical-list key semantics plus an
-  F1/F2 volume-key fallback (0003), and an embedded config fallback for the no-ESP device
-  (0004). The pointer/mouse feature is disabled in the build.
+  `[icon] [name]` using the full screen height with Power Off / Reboot buttons and a No/Yes
+  confirmation dialog (0002, 0005), vertical-list key semantics plus an F1/F2 volume-key
+  fallback (0003), and an embedded config fallback for the no-ESP device (0004). The
+  pointer/mouse feature is disabled in the build.
 - Verified: the 1080x2400 vertical layout in QEMU (x86_64 OVMF + bochs display). Hardware
   verification of the Visor build is the next test.
 

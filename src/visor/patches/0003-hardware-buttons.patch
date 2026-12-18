@@ -1,8 +1,8 @@
 diff --git a/src/gui/gui_run.c b/src/gui/gui_run.c
-index bcf5a07..cbddb3a 100644
+index bcf5a07..7c15fd5 100644
 --- a/src/gui/gui_run.c
 +++ b/src/gui/gui_run.c
-@@ -7,38 +7,40 @@ static void wipe16(CHAR16 *s, UINTN n) {
+@@ -7,38 +7,38 @@ static void wipe16(CHAR16 *s, UINTN n) {
  }
  
  static void move_menu_focus(gui_state_t *state, UINT16 scan) {
@@ -14,30 +14,29 @@ index bcf5a07..cbddb3a 100644
 -            else if (state->focus == FOCUS_HELP && right == power_on_right(state))
 -                state->focus = FOCUS_POWER;
 -            return;
-+    /* KBL: vertical phone layout. UP/DOWN walk the entry list (or the power
-+     * column when it is focused); LEFT/RIGHT switch between the two. */
++    /* KBL: vertical layout. UP/DOWN walk the boot entries and then the
++     * Power Off / Reboot buttons; LEFT/RIGHT switch between the two groups. */
 +    if (scan == SCAN_UP || scan == SCAN_DOWN) {
 +        int down = scan == SCAN_DOWN;
-+        if (state->focus == FOCUS_ENTRIES) {
-+            if (!state->entry_count) return;
-+            if (down)
-+                state->selected = (state->selected + 1) % state->entry_count;
-+            else
-+                state->selected = state->selected ? state->selected - 1
-+                                                  : state->entry_count - 1;
-+            state->timeout_active = 0;
-+        } else if (state->focus == FOCUS_HELP) {
-+            if (down) state->focus = FOCUS_POWER;
-+        } else {
-+            UINTN last = state->power_icons ? POWER_HELP - 1 : POWER_ACTION_COUNT - 1;
-+            if (down) {
-+                if (state->power_sel < last) state->power_sel++;
-+                else state->focus = FOCUS_ENTRIES;
-+            } else if (state->power_sel > 0) {
-+                state->power_sel--;
++        if (state->kbl_focus == 0) {
++            if (down && state->selected + 1 >= state->entry_count) {
++                state->kbl_focus = 1;
++                state->kbl_action = 0;
++            } else if (!down && state->selected == 0 && state->entry_count) {
++                state->kbl_focus = 1;
++                state->kbl_action = 1;
++            } else if (state->entry_count) {
++                state->selected = down
++                    ? (state->selected + 1) % state->entry_count
++                    : (state->selected ? state->selected - 1 : state->entry_count - 1);
 +            } else {
-+                state->focus = FOCUS_ENTRIES;
++                state->kbl_focus = 1;
 +            }
++        } else {
++            if (down && state->kbl_action < 1) state->kbl_action++;
++            else if (!down && state->kbl_action > 0) state->kbl_action--;
++            else if (down) { state->kbl_focus = 0; state->selected = 0; }
++            else { state->kbl_focus = 0; state->selected = state->entry_count ? state->entry_count - 1 : 0; }
          }
 -
 -        state->focus = FOCUS_ENTRIES;
@@ -46,9 +45,11 @@ index bcf5a07..cbddb3a 100644
 -            state->selected = (state->selected + 1) % state->entry_count;
 -        else
 -            state->selected = state->selected ? state->selected - 1 : state->entry_count - 1;
++        state->focus = state->kbl_focus ? FOCUS_POWER : FOCUS_ENTRIES;
++        state->timeout_active = 0;
          return;
      }
- 
+-
 -    int up = scan == SCAN_UP;
 -    int toward_power = up == power_on_top(state);
 -    UINTN last = state->power_icons ? POWER_HELP - 1 : POWER_ACTION_COUNT - 1;
@@ -63,15 +64,77 @@ index bcf5a07..cbddb3a 100644
 -    } else if (!toward_power) {
 -        state->focus = FOCUS_ENTRIES;
 +    if (scan == SCAN_LEFT || scan == SCAN_RIGHT) {
-+        if (state->focus == FOCUS_ENTRIES) {
-+            if (scan == SCAN_LEFT) focus_power_action(state, 0);
-+        } else {
-+            state->focus = FOCUS_ENTRIES;
-+        }
++        state->kbl_focus = state->kbl_focus ? 0 : 1;
++        state->focus = state->kbl_focus ? FOCUS_POWER : FOCUS_ENTRIES;
++        state->timeout_active = 0;
      }
  }
  
-@@ -377,6 +379,15 @@ boot_entry_t* gui_run(gui_state_t *state) {
+@@ -213,6 +213,33 @@ boot_entry_t* gui_run(gui_state_t *state) {
+ 
+             if (state->timeout_active) { state->timeout_active = 0; need_redraw = 1; full_redraw = 1; }
+ 
++            if (state->kbl_confirm) {
++                if (key.UnicodeChar == 0 &&
++                    (key.ScanCode == SCAN_LEFT || key.ScanCode == SCAN_RIGHT ||
++                     key.ScanCode == SCAN_UP || key.ScanCode == SCAN_DOWN)) {
++                    state->kbl_confirm_yes = !state->kbl_confirm_yes;
++                    need_redraw = full_redraw = 1;
++                } else if (key.UnicodeChar == 0x0D) {
++                    if (state->kbl_confirm_yes) {
++                        if (state->kbl_confirm == 1) {
++                            state->running = 0;
++                            break;
++                        }
++                        activate_power_action(state,
++                            state->kbl_confirm == 2 ? 0 : 1);
++                        state->running = 0;
++                        break;
++                    }
++                    state->kbl_confirm = 0;
++                    need_redraw = full_redraw = 1;
++                } else if (key.UnicodeChar == 0x1B ||
++                           (key.UnicodeChar == 0 && key.ScanCode == SCAN_ESC)) {
++                    state->kbl_confirm = 0;
++                    need_redraw = full_redraw = 1;
++                }
++                continue;
++            }
++
+             int help_key = key.UnicodeChar == 'h' || key.UnicodeChar == 'H' ||
+                            key.UnicodeChar == '?';
+             if (state->help_open) {
+@@ -357,16 +384,21 @@ boot_entry_t* gui_run(gui_state_t *state) {
+             else if (uc == 'R') { state->action = VISOR_ACTION_REBOOT; state->running = 0; }
+             else if (uc == 'F') { state->action = VISOR_ACTION_FIRMWARE; state->running = 0; }
+             else if (key.UnicodeChar == 0x1B) {
+-                efi_log(L"input: Esc pressed at the menu - opening options/rescue console");
+-                state->action = VISOR_ACTION_RESCUE;
+-                state->running = 0;
++                /* KBL: the power button must never blank/shut down the
++                 * phone from the menu. Esc just drops the action focus. */
++                state->kbl_focus = 0;
++                state->focus = FOCUS_ENTRIES;
++                need_redraw = full_redraw = 1;
+             }
+             else if (key.UnicodeChar == 0x0D) {
+-                int power = focused_power_action(state);
+-                if (power >= 0 && !activate_power_action(state, (UINTN)power))
+-                    need_redraw = full_redraw = 1;
+-                else
+-                    state->running = 0;
++                /* KBL: confirm before booting or powering off, so holding
++                 * power + volume down cannot boot or shut down by accident. */
++                if (state->kbl_focus == 1)
++                    state->kbl_confirm = (state->kbl_action == 0) ? 2 : 3;
++                else if (state->entry_count)
++                    state->kbl_confirm = 1;
++                state->kbl_confirm_yes = 0;
++                need_redraw = full_redraw = 1;
+             }
+             else if (key.UnicodeChar == 0x00) {
+                 switch (key.ScanCode) {
+@@ -377,10 +409,21 @@ boot_entry_t* gui_run(gui_state_t *state) {
                          move_menu_focus(state, key.ScanCode);
                          need_redraw = 1;
                          break;
@@ -85,5 +148,27 @@ index bcf5a07..cbddb3a 100644
 +                        need_redraw = 1;
 +                        break;
                      case 0x17:
-                         efi_log(L"input: Esc pressed at the menu - opening options/rescue console");
-                         state->action = VISOR_ACTION_RESCUE;
+-                        efi_log(L"input: Esc pressed at the menu - opening options/rescue console");
+-                        state->action = VISOR_ACTION_RESCUE;
+-                        state->running = 0;
++                        /* KBL: power button - do not blank the screen or
++                         * enter the rescue console. */
++                        state->kbl_focus = 0;
++                        state->focus = FOCUS_ENTRIES;
++                        need_redraw = full_redraw = 1;
+                         break;
+                 }
+             }
+@@ -388,8 +431,11 @@ boot_entry_t* gui_run(gui_state_t *state) {
+                 UINTN idx = key.UnicodeChar - '1';
+                 if (idx < state->entry_count) {
+                     state->focus = FOCUS_ENTRIES;
++                    state->kbl_focus = 0;
+                     state->selected = idx;
+-                    state->running = 0;
++                    state->kbl_confirm = 1;
++                    state->kbl_confirm_yes = 0;
++                    need_redraw = full_redraw = 1;
+                 }
+             }
+         }

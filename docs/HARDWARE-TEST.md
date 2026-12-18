@@ -57,9 +57,11 @@ config is embedded because there is no ESP; no mouse). Flash
 `/sdcard/KBL_tmp/boot.img` first) or the raw image via Odin/Heimdall to `boot`.
 
 Expected: Mu-Silicium boots, then Visor shows a vertical list (Android A, Android B,
-KBL Recovery, UEFI Shell) using the full portrait screen, with a `VOL: Select   POWER: Boot`
-hint. Volume Up/Down should move the selection; Power selects (the placeholder entries will
-fail to load, which is expected - there is no boot functionality yet).
+KBL Recovery, UEFI Shell) using the full portrait screen, with Power Off / Reboot buttons
+under it and a `VOL: Select   POWER: Boot` hint. Volume Up/Down should move the selection
+(entries, then the buttons); Power opens a No/Yes confirmation (default No) before booting,
+powering off or rebooting. The placeholder entries will fail to load, which is expected -
+there is no boot functionality yet.
 
 History: the first UEFI attempts hung on the bootloader screen (see
 [`FINDINGS.md`](FINDINGS.md#12-hardware-test-log)). Mu-Silicium then booted and Limine appeared;
