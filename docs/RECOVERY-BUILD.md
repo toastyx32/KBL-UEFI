@@ -70,7 +70,7 @@ with the test key from the device tree).
   ramdisk 25,628,160 B.
 - The recovery ramdisk contains `system/bin/kbl-recovery-init.sh`,
   `system/lib64/libkblflash.so` and the `init.recovery.qcom.rc` KBL hook.
-- Booting the recovery ramdisk in QEMU through KBL (`tests/qemu/boot-recovery.sh`) with
+- Booting the recovery ramdisk in QEMU (through the then-existing KBL handoff harness) with
   the Android emulator arm64 6.6 kernel: TWRP's init and `recovery` binary run, MTP/USB
   start, SELinux denials are permissive. The framebuffer screenshot is black because the
   emulator kernel has no virtio-gpu DRM driver; TWRP's minui does have a DRM backend

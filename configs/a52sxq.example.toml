@@ -34,7 +34,8 @@ recovery = 81788928                   # 0x4e00000, 78 MiB
 # super and userdata: measure on device (GPT/PIT).
 
 [store]
-filesystem = "ext4"
+# f2fs is preferred on userdata; ext4 is supported as a fallback.
+filesystem = "f2fs"
 label = "KBLSTORE"
 top_level = ["OS", "DATA"]
 
