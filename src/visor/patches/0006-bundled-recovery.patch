@@ -1,5 +1,5 @@
 diff --git a/src/boot/linux_boot.c b/src/boot/linux_boot.c
-index b0d8801..a02f243 100644
+index b0d8801..20a5530 100644
 --- a/src/boot/linux_boot.c
 +++ b/src/boot/linux_boot.c
 @@ -1,5 +1,6 @@
@@ -9,7 +9,7 @@ index b0d8801..a02f243 100644
  
  static int linux_is_pe_image(const UINT8 *data, UINTN size) {
      if (!data || size < 0x40 || data[0] != 'M' || data[1] != 'Z') return 0;
-@@ -202,10 +203,771 @@ static void windows_try_bootnext(boot_entry_t *entry) {
+@@ -202,10 +203,776 @@ static void windows_try_bootnext(boot_entry_t *entry) {
      RT->ResetSystem(EfiResetCold, EFI_SUCCESS, 0, NULL);
  }
  
@@ -601,8 +601,13 @@ index b0d8801..a02f243 100644
 +    }
 +
 +    EFI_LOADED_IMAGE *li = NULL;
-+    if (!EFI_ERROR (BS->HandleProtocol (h, &gEfiLoadedImageProtocolGuid, (void **)&li)) &&
-+        cmd && res->cmdline_size) {
++    EFI_STATUS li_status = BS->HandleProtocol (h, &gEfiLoadedImageProtocolGuid, (void **)&li);
++    if (!EFI_ERROR (li_status)) {
++        CHAR16 m[96]; SPrint(m, sizeof(m), L"kbl-recovery: stub image base %lx",
++                             (UINT64)(UINTN)li->ImageBase);
++        efi_log(m); BS->Stall (2000000);
++    }
++    if (!EFI_ERROR (li_status) && cmd && res->cmdline_size) {
 +        UINTN n = res->cmdline_size;
 +        CHAR16 *opts = efi_allocate_pool ((n + 1) * sizeof(CHAR16));
 +        if (opts) {
