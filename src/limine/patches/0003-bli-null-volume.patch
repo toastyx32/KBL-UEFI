@@ -1,0 +1,16 @@
+diff --git a/common/lib/bli.c b/common/lib/bli.c
+index 6ef14c6..f596131 100644
+--- a/common/lib/bli.c
++++ b/common/lib/bli.c
+@@ -106,7 +106,10 @@ void init_bli(void) {
+             sizeof(features),
+             &features);
+ 
+-    if (boot_volume->part_guid_valid) {
++    /* KBL a52sxq: boot_volume is NULL when the config came from SMBIOS
++     * (no ESP on this device). Upstream dereferences it unconditionally
++     * and faults; skip the part-UUID variable in that case. */
++    if (boot_volume != NULL && boot_volume->part_guid_valid) {
+         char part_uuid_str[37];
+         guid_to_string(&boot_volume->part_guid, part_uuid_str);
+ 

@@ -42,8 +42,9 @@ mkdir -p "$BUILD_ROOT"
 cp -a "$LIMINE_SRC" "$LIMINE_BUILD"
 cd "$LIMINE_BUILD"
 if [[ ! -x configure ]]; then ./bootstrap >/dev/null; fi
-git apply "$ROOT/src/limine/patches/0001-entry-smbios-config.patch"
-git apply "$ROOT/src/limine/patches/0002-getchar-volume-keys.patch"
+for PATCH in "$ROOT"/src/limine/patches/*.patch; do
+  git apply "$PATCH"
+done
 cp "$ROOT/src/limine/no-mouse/mouse.c" common/drivers/mouse.c
 ./configure --enable-uefi-aarch64 >/dev/null
 make -j"$(nproc)" limine-uefi-aarch64 >/dev/null
