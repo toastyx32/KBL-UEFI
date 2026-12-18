@@ -5,27 +5,27 @@ arm64 devices. It lives in `boot.img` in place of the Android kernel, keeps ever
 system and every per-OS data image on the existing `userdata` partition, and never repartitions
 the device.
 
-It is built on two upstream projects:
+It is built on two upstream projects, both modified for KBL:
 
 - **[Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium)** (Project Silicium) - the
   UEFI platform. It already brings up UEFI on the Galaxy A52s 5G (`a52sxq`, SM7325).
-- **[Limine](https://github.com/limine-bootloader/limine)** (Mintsuki and contributors) - the
-  menu UI and the Linux boot handoff, modified for KBL's Android multiboot needs.
+- **[Visor](https://github.com/IO-ZetZor/Visor-BootManager)** (IO-ZetZor) - the boot manager.
+  KBL changes its menu to a vertical phone layout, adds hardware-key navigation and an
+  embedded configuration.
 
-> Status: **rebasing**. The first EDK2/edk2-msm implementation was removed after it hung on
-> real hardware; the UEFI side is being rebuilt on Mu-Silicium + Limine. The KBL Store design,
-> the Android `kbl-init` shim, the TWRP fork and the host tools are kept. Research notes:
-> [`docs/FINDINGS.md`](docs/FINDINGS.md), plan: [`docs/PLAN.md`](docs/PLAN.md).
+> Status: **bring-up**. Mu-Silicium boots on the A52s and Visor has been reached on hardware;
+> the KBL-specific store, Android handoff and recovery integration are being rebuilt on this
+> base. Research notes: [`docs/FINDINGS.md`](docs/FINDINGS.md), plan: [`docs/PLAN.md`](docs/PLAN.md).
 
 ## The idea
 
 ```
-ABL (UEFI) → boot.img → BootShim + Mu-Silicium UEFI firmware → KBL menu
-                                                                 ├─ Android OS slot
-                                                                 ├─ Stock Android
-                                                                 ├─ KBL Recovery (TWRP fork)
-                                                                 ├─ Normal TWRP (recovery partition)
-                                                                 └─ UEFI Shell
+ABL (UEFI) → boot.img → BootShim + Mu-Silicium UEFI firmware → Visor menu
+                                                               ├─ Android OS slot
+                                                               ├─ Stock Android
+                                                               ├─ KBL Recovery (TWRP fork)
+                                                               ├─ Normal TWRP (recovery partition)
+                                                               └─ UEFI Shell
 ```
 
 `userdata` becomes the KBL Store:
@@ -51,8 +51,8 @@ scope by project rule.
 | Path | What |
 |---|---|
 | `external/Mu-Silicium/` | UEFI platform base (submodule) |
-| `external/limine/` | UI + boot handoff base (submodule) |
-| `src/` | KBL's own UEFI code (rebuilt on the bases) |
+| `external/Visor-BootManager/` | boot manager base (submodule) |
+| `src/` | KBL build glue and patches for both bases |
 | `shim/` | `kbl-init`, the initramfs shim that maps OS images |
 | `recovery/` | TWRP fork additions (slot management, per-OS wipe, flash-to-slot) |
 | `tools/kblctl/` | Host CLI for boot images, installers and the store |
@@ -69,23 +69,21 @@ Clone with the upstream bases:
 git clone --recursive https://github.com/toastyx32/KBL-UEFI
 ```
 
-Upstream builds live in their own trees:
+Build the boot image and installer:
 
 ```bash
-# Mu-Silicium (device entry: a52sxq; see its Building.md)
-cd external/Mu-Silicium
-./setup_env.sh -p apt                 # install host packages (distro-specific)
-git submodule update --init --recursive
-./build_uefi.py -d a52sxq -r RELEASE  # writes Mu-a52sxq.img
-
-# Limine
-cd external/limine
-./bootstrap && ./configure --enable-uefi-aarch64 && make
+src/build-a52sxq.sh
 ```
 
-The KBL build wrapper is being rebuilt together with `src/`; see [`docs/PLAN.md`](docs/PLAN.md).
+It builds Visor (AArch64, `gui,fade,discover`), applies the KBL patches to both trees,
+builds Mu-Silicium, and writes:
 
-Host tools:
+```
+out/boot-a52sxq-visor.img
+out/twrp-zips/kbl-visor-installer-a52sxq.zip
+```
+
+The script clones and cross-builds `gnu-efi` if it is missing. Host tools:
 
 ```bash
 PYTHONPATH=tools/kblctl python -m kblctl.cli boot info boot.img
@@ -107,8 +105,8 @@ PYTHONPATH=tools/kblctl python -m unittest discover -s tests/unit -v
 
 ## Credits
 
-KBL-UEFI stands on Mu-Silicium, Limine, TianoCore EDK2, Qualcomm ABL, TWRP and AOSP. See
-[`CREDITS.md`](CREDITS.md) and [`docs/LICENSING.md`](docs/LICENSING.md).
+KBL-UEFI stands on Mu-Silicium, Visor, gnu-efi, Project Mu/EDK2, Qualcomm ABL, TWRP and AOSP.
+See [`CREDITS.md`](CREDITS.md) and [`docs/LICENSING.md`](docs/LICENSING.md).
 
 ## License
 

@@ -1,31 +1,30 @@
 #!/usr/bin/env bash
 # Build the KBL a52sxq boot image:
-#   Mu-Silicium UEFI (with KBL patches) + Limine BOOTAA64.EFI in the FV
+#   Mu-Silicium UEFI (with KBL patches) + Visor boot manager
 #
-# Limine's UI code (menu.c, term.c, gterm.c) is unmodified. KBL changes
-# to Limine are limited to build glue (see src/limine/patches/):
-#   - no-mouse stub replaces common/drivers/mouse.c (no mouse on a phone)
-#   - entry: fall back to the SMBIOS-embedded config when no ESP exists
-#   - input: F1/F2 volume-key fallback in getchar.c
-# The Limine config itself lives in the SMBIOS Type 11 OEM string
-# (src/limine/limine.conf), emitted by the Mu-Silicium SmBiosTableDxe patch.
+# Visor is built from external/Visor-BootManager with the KBL patches in
+# src/visor/patches/ (portrait metrics, vertical entry list, hardware-key
+# navigation, embedded config). Mu-Silicium gets the patches in
+# src/patches/mu-silicium/ (Visor in the firmware volume + direct launch).
 #
 # Output:
-#   out/boot-a52sxq-limine.img
-#   out/twrp-zips/kbl-limine-installer-a52sxq.zip
+#   out/boot-a52sxq-visor.img
+#   out/twrp-zips/kbl-visor-installer-a52sxq.zip
 #
-# Host requirements: clang, ld.lld, nasm, python3 (+ pip requirements of
-# Mu-Silicium), mono (Mu's stuart/NuGet step requires it; if mono is not
-# on PATH, a local copy under ~/.local/mono-root is used when present).
+# Host requirements: clang, ld.lld, nasm, python3, aarch64-linux-gnu-gcc,
+# gnu-efi (cloned and cross-built here if missing), and mono for Mu's
+# stuart/NuGet step (a local copy under ~/.local/mono-root is used when
+# mono is not on PATH).
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 BUILD_ROOT=${BUILD_ROOT:-$ROOT/../.build}
 MU=$ROOT/external/Mu-Silicium
-LIMINE_SRC=$ROOT/external/limine
-LIMINE_BUILD=$BUILD_ROOT/limine-build
+VISOR_SRC=$ROOT/external/Visor-BootManager
+VISOR_BUILD=$BUILD_ROOT/visor-build
 OUT=${OUT:-$ROOT/out}
 MODE=${1:-RELEASE}
+GNUEFI_BRANCH=${GNUEFI_BRANCH:-4.0.4}
 
 # --- mono (Mu-Silicium stuart step) --------------------------------------
 if ! command -v mono >/dev/null 2>&1 && [[ -x $HOME/.local/mono-root/usr/bin/mono ]]; then
@@ -35,23 +34,37 @@ if ! command -v mono >/dev/null 2>&1 && [[ -x $HOME/.local/mono-root/usr/bin/mon
 fi
 command -v mono >/dev/null 2>&1 || { echo "mono not found (Mu-Silicium build requires it)" >&2; exit 1; }
 
-# --- 1. Limine (unmodified UI, no mouse) ---------------------------------
-echo "==> Limine"
-rm -rf "$LIMINE_BUILD"
+# --- 1. Visor ------------------------------------------------------------
+echo "==> Visor"
+rm -rf "$VISOR_BUILD"
 mkdir -p "$BUILD_ROOT"
-cp -a "$LIMINE_SRC" "$LIMINE_BUILD"
-cd "$LIMINE_BUILD"
-if [[ ! -x configure ]]; then ./bootstrap >/dev/null; fi
-for PATCH in "$ROOT"/src/limine/patches/*.patch; do
+cp -a "$VISOR_SRC" "$VISOR_BUILD"
+cd "$VISOR_BUILD"
+
+if [[ ! -d gnu-efi-src ]]; then
+  git clone --depth 1 --branch "$GNUEFI_BRANCH" -q \
+    https://github.com/ncroxon/gnu-efi gnu-efi-src
+fi
+make -C gnu-efi-src ARCH=aarch64 CROSS_COMPILE=aarch64-linux-gnu- \
+  lib gnuefi -j"$(nproc)" >/dev/null
+mkdir -p gnu-efi/aarch64/gnuefi
+cp gnu-efi-src/aarch64/gnuefi/crt0-efi-aarch64.o \
+   gnu-efi-src/aarch64/gnuefi/libgnuefi.a \
+   gnu-efi-src/aarch64/lib/libefi.a \
+   gnu-efi-src/gnuefi/elf_aarch64_efi.lds \
+   gnu-efi/aarch64/gnuefi/
+
+for PATCH in "$ROOT"/src/visor/patches/*.patch; do
   git apply "$PATCH"
 done
-cp "$ROOT/src/limine/no-mouse/mouse.c" common/drivers/mouse.c
-./configure --enable-uefi-aarch64 >/dev/null
-make -j"$(nproc)" limine-uefi-aarch64 >/dev/null
-LIMINE_EFI=$LIMINE_BUILD/bin/BOOTAA64.EFI
-[[ -f $LIMINE_EFI ]] || { echo "Limine build failed" >&2; exit 1; }
 
-# --- 2. Mu-Silicium patches + Limine file --------------------------------
+# Menu-only build: graphical menu, fade, entry discovery; no pointer
+# (the phone has no mouse), no audio/blur/editor/snapshots/... .
+make ARCH=aarch64 PROFILE=custom FEATURES=gui,fade,discover -j"$(nproc)" >/dev/null
+VISOR_EFI=$VISOR_BUILD/visor_aa64.efi
+[[ -f $VISOR_EFI ]] || { echo "Visor build failed" >&2; exit 1; }
+
+# --- 2. Mu-Silicium patches + Visor file ---------------------------------
 echo "==> Mu-Silicium patches"
 cd "$MU"
 for PATCH in "$ROOT"/src/patches/mu-silicium/*.patch; do
@@ -66,24 +79,9 @@ for PATCH in "$ROOT"/src/patches/mu-silicium/*.patch; do
     exit 1
   fi
 done
-cp "$LIMINE_EFI" Platforms/Samsung/a52sxqPkg/KblLimine.efi
+cp "$VISOR_EFI" Platforms/Samsung/a52sxqPkg/KblVisor.efi
 
-# The SMBIOS config string in the patch must match src/limine/limine.conf.
-python3 - "$ROOT/src/limine/limine.conf" \
-  "$MU/Silicon/Silicium/SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTable.c" <<'PY'
-import re, sys
-conf, cfile = sys.argv[1], sys.argv[2]
-payload = '\n'.join(l for l in open(conf).read().splitlines()
-                    if l.strip() and not l.lstrip().startswith('#'))
-c = open(cfile).read()
-m = re.search(r'mKblLimineConfig\[\] =\n((?:.*\n)*?)    STATIC CHAR8', c)
-found = ''.join(re.findall(r'"(.*)"', m.group(1))).replace('limine:config:', '', 1).replace('\\n', '\n')
-if found != payload:
-    sys.exit('SMBIOS Limine config does not match src/limine/limine.conf')
-print('    SMBIOS limine config matches limine.conf')
-PY
-
-# --- 3. Mu-Silicium build --------------------------------------------------
+# --- 3. Mu-Silicium build ------------------------------------------------
 echo "==> Mu-Silicium ($MODE)"
 if [[ ! -d Binaries/a52sxq ]]; then
   git submodule update --init --depth 1
@@ -93,22 +91,21 @@ python3 build_uefi.py -d a52sxq -r "$MODE"
 [[ -f Mu-a52sxq.img ]] || { echo "Mu-Silicium build produced no image" >&2; exit 1; }
 
 mkdir -p "$OUT/twrp-zips"
-cp Mu-a52sxq.img "$OUT/boot-a52sxq-limine.img"
+cp Mu-a52sxq.img "$OUT/boot-a52sxq-visor.img"
 
 # --- 4. TWRP installer zip (backs up boot first, flashes boot only) -----
 echo "==> Installer zip"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/META-INF/com/google/android" "$WORK/LICENSES"
-cp "$OUT/boot-a52sxq-limine.img" "$WORK/boot.img"
-cp "$LIMINE_SRC/COPYING" "$WORK/LICENSES/LIMINE-COPYING"
-cp "$LIMINE_SRC/3RDPARTY.md" "$WORK/LICENSES/LIMINE-3RDPARTY.md"
+cp "$OUT/boot-a52sxq-visor.img" "$WORK/boot.img"
+cp "$VISOR_SRC/LICENSE" "$WORK/LICENSES/VISOR-LICENSE"
 cp "$MU/LICENSE" "$WORK/LICENSES/MU-SILICIUM-LICENSE"
 cat > "$WORK/META-INF/com/google/android/update-binary" <<'EOF'
 #!/sbin/sh
 ui_print() { echo "ui_print $1" >&1; echo "ui_print" >&1; }
 ZIPFILE=$3
-ui_print "KBL (Mu-Silicium + Limine) installer - a52sxq"
+ui_print "KBL (Mu-Silicium + Visor) installer - a52sxq"
 mkdir -p /sdcard/KBL_tmp
 if [ ! -f /sdcard/KBL_tmp/boot.img ]; then
   dd if=/dev/block/by-name/boot of=/sdcard/KBL_tmp/boot.img bs=1M
@@ -119,7 +116,7 @@ ui_print "Flashed KBL boot image to boot. Reboot to test."
 EOF
 chmod +x "$WORK/META-INF/com/google/android/update-binary"
 echo '0' > "$WORK/META-INF/com/google/android/updater-script"
-(cd "$WORK" && zip -qr "$OUT/twrp-zips/kbl-limine-installer-a52sxq.zip" .)
+(cd "$WORK" && zip -qr "$OUT/twrp-zips/kbl-visor-installer-a52sxq.zip" .)
 
-echo "Done: $OUT/boot-a52sxq-limine.img"
-echo "Done: $OUT/twrp-zips/kbl-limine-installer-a52sxq.zip"
+echo "Done: $OUT/boot-a52sxq-visor.img"
+echo "Done: $OUT/twrp-zips/kbl-visor-installer-a52sxq.zip"

@@ -5,23 +5,24 @@ truthfully cover the whole boot image; each component keeps its own.
 
 | Component | License | Source |
 |---|---|---|
-| KBL's own code | GPL-3.0-or-later | this repo (`LICENSE`) |
+| KBL's own code and patches | GPL-3.0-or-later | this repo (`LICENSE`) |
 | Mu-Silicium platform | BSD-2-Clause; GPL-2.0-or-later for `GPLDrivers`/`GPLApplications`/`GPLLibrary` | Project-Silicium/Mu-Silicium |
+| Visor boot manager | BSD-2-Clause | IO-ZetZor/Visor-BootManager |
+| gnu-efi | BSD-3-Clause (dual-licensed with GPL-2.0-or-later; the BSD option is used) | ncroxon/gnu-efi |
 | Project Mu / EDK2 core | BSD-2-Clause-Patent | microsoft/mu_basecore, tianocore/edk2 |
-| Limine | BSD-2-Clause | limine-bootloader/limine |
 | Linux kernel / recovery kernel | GPL-2.0 | kernel.org |
 | TWRP-derived recovery | Apache-2.0 + GPL-3.0 mix | TeamWin |
 | AOSP tools (mkbootimg, liblp, libsparse, avbtool) | Apache-2.0 | AOSP |
 
-Third-party components bundled by the upstream bases keep their own licenses: Limine lists
-its dependencies in `external/limine/3RDPARTY.md` (PicoEFI, Flanterm, libfdt, stb, ...),
-Mu-Silicium's are listed in its tree.
+## How the pieces are combined
 
-KBL's build-time patches to Limine (`src/limine/patches/`, plus the no-mouse stub) and to
-Mu-Silicium (`src/patches/mu-silicium/`) are derivatives of those projects and keep their
-licenses; Limine's `COPYING` and `3RDPARTY.md` and Mu-Silicium's `LICENSE` ship in the
-installer zip. Limine is included as a separate PE32 application in the firmware volume
-(aggregation), not linked into Mu-Silicium binaries.
+- Visor is a separate PE32 application inside the same firmware volume as
+  Mu-Silicium (aggregation, not linked into Mu binaries).
+- gnu-efi is statically linked into Visor; it is used under its BSD-3-Clause option, so
+  Visor's BSD-2-Clause binary is not combined with GPL code.
+- Mu-Silicium's GPL driver directories are separate drivers in the same image.
+- KBL's patches to Visor and Mu-Silicium are derivative works of those projects and keep
+  their licenses. Visor's `LICENSE` and Mu-Silicium's `LICENSE` ship in the installer zip.
 
 ## Rules
 

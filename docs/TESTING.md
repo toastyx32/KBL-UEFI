@@ -1,7 +1,7 @@
 # Testing
 
 The project currently has two testable pieces: the host tools and the bundled recovery.
-The UEFI implementation is being rebuilt on Mu-Silicium + Limine (see
+The UEFI implementation is built on Mu-Silicium + Visor (see
 [`FINDINGS.md`](FINDINGS.md)), so its test harness was removed with it.
 
 > Host note: this machine is x86_64, so KVM accelerates x86_64 guests only. Any AArch64

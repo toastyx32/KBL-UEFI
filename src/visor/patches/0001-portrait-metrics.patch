@@ -1,0 +1,44 @@
+diff --git a/src/include/gui_internal.h b/src/include/gui_internal.h
+index 1d6679c..6f69404 100644
+--- a/src/include/gui_internal.h
++++ b/src/include/gui_internal.h
+@@ -49,7 +49,10 @@ static inline INTN menu_side_inset(const gui_state_t *state) {
+ }
+ 
+ static inline UINTN default_icon_size(gui_state_t *state) {
+-    return state->icon_size ? state->icon_size : clamp_uintn(ui_base(state) / 9, 64, 128);
++    /* KBL: phone-first metrics. The upstream values assume a landscape
++     * desktop; on a portrait 1080x2400 panel they leave most of the
++     * screen empty. */
++    return state->icon_size ? state->icon_size : clamp_uintn(ui_base(state) / 6, 96, 200);
+ }
+ 
+ static inline UINTN default_icon_spacing(gui_state_t *state, UINTN icon_size) {
+@@ -60,15 +63,15 @@ static inline UINTN default_icon_spacing(gui_state_t *state, UINTN icon_size) {
+ }
+ 
+ static inline UINTN default_name_px(gui_state_t *state) {
+-    return clamp_uintn(ui_base(state) / 38, 18, 28);
++    return clamp_uintn(ui_base(state) / 22, 28, 48);
+ }
+ 
+ static inline UINTN default_title_px(gui_state_t *state) {
+-    return clamp_uintn(ui_base(state) / 11, 48, 86);
++    return clamp_uintn(ui_base(state) / 9, 64, 120);
+ }
+ 
+ static inline UINTN default_power_px(gui_state_t *state) {
+-    return clamp_uintn(ui_base(state) / 32, 20, 28);
++    return clamp_uintn(ui_base(state) / 20, 32, 56);
+ }
+ 
+ static inline UINTN default_power_icon_size(gui_state_t *state) {
+@@ -76,7 +79,7 @@ static inline UINTN default_power_icon_size(gui_state_t *state) {
+ }
+ 
+ static inline UINTN default_aux_text_px(gui_state_t *state) {
+-    return clamp_uintn(ui_base(state) / 34, 20, 30);
++    return clamp_uintn(ui_base(state) / 26, 28, 40);
+ }
+ 
+ static inline int add_overflow_uintn(UINTN a, UINTN b, UINTN *out) {

@@ -5,7 +5,7 @@
 | Stage | What | State |
 |---|---|---|
 | 1 | Bundled TWRP recovery (theme, KBL menu, flashing redirection) on the recovery partition | ready to flash |
-| 2 | KBL UEFI in `boot` (Limine menu in Mu-Silicium) | built, awaiting first hardware test |
+| 2 | KBL UEFI in `boot` (Visor menu in Mu-Silicium) | built, awaiting hardware test |
 | 3 | KBL Store / booting an Android slot from KBL | needs userdata repurposed |
 
 Stage 1 does not touch `boot`: normal Android still boots after flashing `recovery`.
@@ -48,25 +48,23 @@ Volume Up + Power). Check:
 
 Restore: `stock-recovery-a52sxq.tar.md5` (AP slot) or the full stock AP.
 
-## Stage 2 - UEFI in `boot` (Limine in Mu-Silicium)
+## Stage 2 - UEFI in `boot` (Visor in Mu-Silicium)
 
-Current build: `out/boot-a52sxq-limine.img` (Mu-Silicium header-v1 image; Limine runs as the
-default FV boot option, config from the SMBIOS Type 11 string, no mouse, volume keys
-navigate). Flash `out/twrp-zips/kbl-limine-installer-a52sxq.zip` from TWRP (it backs up
-`boot` to `/sdcard/KBL_tmp/boot.img` first) or the raw image via Odin/Heimdall to `boot`.
+Current build: `out/boot-a52sxq-visor.img` (Mu-Silicium header-v1 image; Visor runs as the
+default FV boot option and is launched directly from `PlatformBootManagerAfterConsole`; its
+config is embedded because there is no ESP; no mouse). Flash
+`out/twrp-zips/kbl-visor-installer-a52sxq.zip` from TWRP (it backs up `boot` to
+`/sdcard/KBL_tmp/boot.img` first) or the raw image via Odin/Heimdall to `boot`.
 
-Expected: the stock Limine menu (desktop defaults, font scaled x2) with one
-"KBL test entry" placeholder. Volume Up/Down should move the selection; Power/Enter selects
-(it will fail to chainload the placeholder path - that is expected, there is no boot
-functionality yet). Report: menu appears / stays on bootloader logo / other, and whether
-volume keys move the selection.
+Expected: Mu-Silicium boots, then Visor shows a vertical list (Android A, Android B,
+KBL Recovery, UEFI Shell) using the full portrait screen, with a `VOL: Select   POWER: Boot`
+hint. Volume Up/Down should move the selection; Power selects (the placeholder entries will
+fail to load, which is expected - there is no boot functionality yet).
 
-First test result (2026-12-18): no menu - the Silicium logo was followed by its
-"No Operating System Found" screen, i.e. BDS never started Limine (it exhausted the
-MsBootPolicy storage/network options first). The current build launches Limine directly
-from `PlatformBootManagerAfterConsole`, bypassing BootOrder. Diagnostic markers if it
-still fails: magenta block = launching Limine, red block = load failed,
-yellow block = Limine returned. Report which colour/text you see.
+History: the first UEFI attempts hung on the bootloader screen (see
+[`FINDINGS.md`](FINDINGS.md#12-hardware-test-log)). Mu-Silicium then booted and Limine appeared;
+Limine was replaced by Visor because its terminal grid could not be scaled comfortably on a
+portrait phone. The 1080x2400 Visor layout was verified in QEMU before flashing.
 
 Earlier attempts with the first (edk2-msm) implementation stayed on the bootloader screen;
 see [`FINDINGS.md`](FINDINGS.md#12-hardware-test-log).

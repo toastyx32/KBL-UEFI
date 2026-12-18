@@ -5,10 +5,10 @@
 partition, without repartitioning the device.
 
 The UEFI platform comes from **Mu-Silicium** (Project Silicium), and the menu UI and Linux boot
-handoff are built from **Limine**, both with KBL-specific modifications. See
+handoff are built from **Visor**, both with KBL-specific modifications. See
 [`ARCHITECTURE.md`](ARCHITECTURE.md) and [`FINDINGS.md`](FINDINGS.md).
 
-- Status: rebasing on Mu-Silicium + Limine
+- Status: bring-up on Mu-Silicium + Visor
 - First target: Samsung Galaxy A52s 5G (`a52sxq`, Snapdragon 778G / SM7325)
 - Boot image header: v3 (A52s)
 - Later devices: only after `a52sxq` works. Gunyah-based platforms are out of scope.
@@ -23,9 +23,9 @@ addresses, calls `ShutdownUefiBootServices()`, disables MMU/caches/interrupts, a
 `x0 = DTB`. A bare `.efi` in the kernel slot gets no UEFI services, so `boot.img` must carry a
 complete UEFI platform.
 
-The two predecessors confirm the approach: Mu-Silicium already boots UEFI on `a52sxq`, and Limine
-already provides a graphical menu and a well-tested Linux handoff. KBL adds the Android-specific
-layer on top instead of reimplementing the platform and the boot protocol.
+The two predecessors confirm the approach: Mu-Silicium already boots UEFI on `a52sxq`, and Visor
+already provides a graphical menu and a Linux handoff. KBL adds the Android-specific layer on top
+instead of reimplementing the platform and the boot protocol.
 
 ## 2. Scope and decisions
 
@@ -33,7 +33,7 @@ layer on top instead of reimplementing the platform and the boot protocol.
 |---|---|
 | First target | Galaxy A52s 5G (`a52sxq`), Qualcomm SM7325 |
 | UEFI platform | Mu-Silicium (Project Silicium), modified for KBL |
-| UI and boot handoff | Limine, modified for KBL |
+| UI and boot manager | Visor, modified for KBL (vertical mobile menu, hardware keys, embedded config) |
 | Boot headers | v2/v3/v4 in `kblctl`; v3 first |
 | Stock Android | kept as a KBL boot entry ("Stock") |
 | Encryption | phase 2: per-OS encrypted data images with user passwords |
@@ -52,7 +52,7 @@ PBL (mask ROM)
   └─ XBL / UEFI firmware (EDK2, Qualcomm)
        └─ ABL = LinuxLoader.efi (UEFI app)
             └─ loads boot.img  →  BootShim + Mu-Silicium UEFI (KBL build)
-                 └─ KBL boot manager (Limine-derived UI + handoff)
+                 └─ KBL boot manager (Visor UI + handoff)
                       ├─ OS slot       → target Android kernel + KBL shim ramdisk
                       │                    └─ Android init (system from OS super.img)
                       ├─ Stock Android → stock boot.img + stock super
@@ -82,7 +82,7 @@ kbl-uefi/
 ```
 
 Upstream source is never edited in place without a recorded patch; KBL changes to
-Mu-Silicium/Limine live in `src/` or as patches with an explanation.
+Mu-Silicium/Visor live in `src/` or as patches with an explanation.
 
 ## 5. KBL Store
 
@@ -129,25 +129,23 @@ Hardware procedure and safety rules: [`HARDWARE-TEST.md`](HARDWARE-TEST.md).
 - Recovery built, theme applied, flash redirection verified on the host.
 - First UEFI implementation tried on hardware and abandoned after hangs.
 
-### R1 - UEFI platform on a52sxq (done, hardware-verifying)
-- Mu-Silicium a52sxq platform builds (Mu-a52sxq.img, header v1, FD at 0x9FD00000).
-- Limine BOOTAA64.EFI is included in the FV in the PcdShellFile slot. Relying on the
-  persisted BootOrder to reach it failed on hardware (BDS exhausted the MsBootPolicy
-  options and showed "No Operating System Found"), so `PlatformBootManagerAfterConsole`
-  now launches Limine directly (patch 0002, with GOP diagnostic markers). Limine config
-  is embedded in the SMBIOS Type 11 OEM string.
-- Limine UI (menu.c/term.c/gterm.c) unmodified; mouse driver replaced by a no-op stub;
-  volume keys navigate via ButtonsDxe (+ F1/F2 fallback in the input glue).
-- Build: `src/build-a52sxq.sh`.
+### R1 - UEFI platform on a52sxq (hardware-verified)
+- Mu-Silicium a52sxq platform builds and boots on the phone (Silicium logo on screen).
+- Limine was tried first as the boot manager but its terminal model proved unsuitable for a
+  portrait phone; Visor replaced it.
+- The Visor build runs on hardware. KBL's Visor patches: vertical entry list, portrait
+  metrics, hardware-key navigation (volume/power, F1/F2 fallback), embedded config.
+- Layout verified in QEMU at 1080x2400 (x86_64 + OVMF + bochs display).
+- Gate: menu shows, volume keys move the selection, power selects.
 
 ### R2 - KBL boot manager
-- KBL's own store/slot logic integrated with the Limine menu (entries generated from the
-  store instead of the static placeholder in `src/limine/limine.conf`).
+- KBL's own store/slot logic integrated with the Visor menu (entries generated from the
+  store instead of the built-in placeholder config).
 - Slot enumeration, default slot, timeout, confirmation.
 - Gate: menu navigates and lists the demo store in QEMU.
 
 ### R3 - Linux handoff
-- Limine-derived arm64 handoff loads boot/vendor_boot/dtbo and jumps at EL1 with the ABL DTB.
+- Visor-derived arm64 handoff loads boot/vendor_boot/dtbo and jumps at EL1 with the ABL DTB.
 - Gate: probe kernel and Alpine userspace boot in QEMU.
 
 ### R4 - Android slot
@@ -168,7 +166,7 @@ Hardware procedure and safety rules: [`HARDWARE-TEST.md`](HARDWARE-TEST.md).
 | Risk | Mitigation |
 |---|---|
 | Mu-Silicium a52sxq build does not boot in KBL configuration | start from its known-good configuration, change one thing at a time; QEMU first where possible |
-| Limine handoff differs from Android's expectations (DTB, bootconfig, initrd placement) | keep ABL's DTB, test with probe kernel, then Cuttlefish |
+| Visor handoff differs from Android's expectations (DTB, bootconfig, initrd placement) | keep ABL's DTB, test with probe kernel, then Cuttlefish |
 | QHEE traps EL1 state set by UEFI | EL1-only rules, no EL2 access, reuse ABL handoff |
 | userdata loss | typed confirmation, backup, stock-slot import |
 | Brick | Odin stock restore path, never flash both partitions |

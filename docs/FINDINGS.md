@@ -272,6 +272,9 @@ concepts (boot image parsing, store enumeration, Linux handoff, filesystem drive
 | 1 (2026-12-15) | KBL `boot.img` without `SEANDROIDENFORCE`, not padded | bootloader screen for a long time, then crash |
 | 2 | Same with trailer + 96 MiB padding + stock-like Image header | hung indefinitely on the bootloader screen |
 | 3 | Diagnostic build with splash-paint DXE marker | not reported (superseded by the Mu-Silicium decision) |
+| 4 | Mu-Silicium + Limine | Silicium firmware booted; Limine menu appeared after fixing BDS launch, a NULL `boot_volume` and a double-config checksum panic |
+| 5 | Mu-Silicium + Visor (this build) | pending - vertical mobile layout verified in QEMU |
+
 
 Facts:
 
@@ -283,55 +286,44 @@ Facts:
   bars) from "hang before DXE" (logo unchanged).
 - Conclusion: a from-scratch SM7325 port on edk2-msm was the wrong starting point. Mu-Silicium
   already boots UEFI on this device family, so the project moved to it.
+- Limine then booted on hardware, but its terminal grid could not be made comfortable on a
+  portrait phone, so Visor replaced it (see section 13).
 
 ## 13. Upstream bases
 
-Build status (2026-12-18): `src/build-a52sxq.sh` builds Limine (unmodified UI, no-mouse stub)
-and Mu-Silicium with KBL patches, producing `out/boot-a52sxq-limine.img` (boot header v1,
-FD at `0x9FD00000`, FVMAIN_COMPACT 56% full) and a TWRP installer zip. Limine sits in the FV
-in the `PcdShellFile` slot (`C57AD6B7-0515-40A8-9D21-551652854E37`, verified in the built FD).
-First hardware test: BDS never reached it - it exhausted the MsBootPolicy SDD/USB/PXE options
-and `PlatformBootManagerUnableToBoot` showed the Silicium "No Operating System Found" screen
-(the persisted BootOrder/ variable state decides the option order, so the shell-slot option is
-not guaranteed to be tried). Fixed by launching Limine directly from
-`PlatformBootManagerAfterConsole` (patch 0002) with GOP diagnostic markers
-(magenta = launching, red = load failed, yellow = Limine returned). Then Limine itself crashed:
-a synchronous exception after `stage3_common` because `init_bli()` dereferenced a NULL
-`boot_volume` when the config comes from SMBIOS (patch 0003), and a checksum panic because
-`init_config()` is not idempotent and my entry fallback had called `init_config_smbios()` before
-the menu did (patch 0004, non-consuming presence check). The menu then appeared on hardware.
+Build status (2026-12-18): `src/build-a52sxq.sh` builds Visor (AArch64, `gui,fade,discover`)
+and Mu-Silicium with KBL patches, producing `out/boot-a52sxq-visor.img` (boot header v1, FD at
+`0x9FD00000`) and `out/twrp-zips/kbl-visor-installer-a52sxq.zip`. Visor is in the FV in the
+`PcdShellFile` slot (`C57AD6B7-0515-40A8-9D21-551652854E37`) and is also launched directly by
+`PlatformBootManagerAfterConsole`: the persisted BootOrder cannot be relied on, and BDS had
+shown the Silicium "No Operating System Found" screen without ever trying the shell-slot
+option.
 
-Font size: `TERM_FONT_SCALE` works (verified in QEMU: 800x600 shows 2x glyphs where the default
-would be 1x), but `menu_init_term()` falls back to the tiny UEFI text console whenever the
-terminal is under 40 columns. On 1080x2400, scale 5 gives 27 columns, so every larger scale
-silently reverted to text mode - the "font size does nothing" symptom. Patch 0005 lowers the
-minimum to 20x10 for portrait phones, sets `term_margin: 0`, and replaces the help line with
-`VOLUME Select    POWER Boot` (no E/B/S/U secondary help; there is no keyboard). Final config:
-`term_font_scale: 5` -> 40x80 px glyphs, 27x30 cells on the A52s.
+Earlier base - Limine (now removed): Limine did boot on hardware, but its terminal grid is a
+poor fit for a portrait phone. Font scale trades columns for glyph size, and
+`menu_init_term()` fell back to the tiny UEFI text console below 40 columns. It was replaced
+by Visor; the detailed Limine survey is in git history.
 
-### Limine
+### Visor
 
-- Version surveyed: **12.12.0** (`external/limine`), license **BSD-2-Clause**, Copyright
-  Mintsuki and contributors.
-- UI lives in `common/menu.c`: menu tree rendering, timeout/default entry, config-entry editor,
-  key handling, and `boot()` which dispatches on `PROTOCOL:` to the protocol loaders.
-  Rendering is `common/lib/term.c` + `common/lib/gterm.c` (framebuffer terminal backed by
-  Flanterm); fonts and colours are config keys (`TERM_FONT*`, `TERM_PALETTE*`, `TERM_BACKGROUND`,
-  `WALLPAPER`, `INTERFACE_*`), not a theme file.
-- Input: `common/lib/getchar.c` (UEFI simple text input / ANSI sequences) and
-  `common/drivers/mouse.c`.
-- Linux handoff: `common/protos/linux_risc.c` carries the arm64 path (kernel verification,
-  2 MiB-aligned allocation, initrd placement rules, DTB injection of initrd/cmdline/memory,
-  EFI config tables, `clean_handoff_aarch64()`, `jump_to_kernel()`); the real entry is
-  `common/protos/linux_aarch64.asm_uefi_aarch64` (MMU off, caches cleaned, `x0 = DTB`,
-  `x1..x3 = 0`).
-- UEFI builds have no stage 1/2 split: all of `common/` plus PicoEFI, Flanterm and libfdt are
-  linked into one PIE `limine.elf` and copied to `BOOTAA64.EFI`.
-- Build: `./bootstrap` (fetches pinned deps), `./configure --enable-uefi-aarch64`, `make`.
-  Clang + `ld.lld` are the default toolchain.
-- Reusable for KBL: menu, terminal/gterm, input, mouse/GOP drivers, config parser, the protocol
-  modules, and the EL/cache helpers in `common/sys/cpu.h`. Not reusable: BIOS stage 1/2, VGA/VBE
-  paths and the BIOS install utility.
+- Surveyed checkout: `external/Visor-BootManager` (main, version 1.6.x). License:
+  **BSD-2-Clause**, IO-ZetZor. Freestanding C on **gnu-efi**; supports x86_64, AArch64 and RV64.
+- GUI (`src/gui/`): `gui_menu.c` lays entries out as one horizontal row of icons
+  (`calc_row_layout`, `draw_page`, `gui_draw_menu`), `gui_panels.c` places the power column,
+  `gui_run.c` is the input loop (`ConIn->ReadKeyStroke`) and `move_menu_focus`. Metrics are in
+  `src/include/gui_internal.h`; `ui_base()` is the smaller screen dimension, and icon, name,
+  title and power sizes derive from it.
+- Config: `\EFI\visor\boot.conf` (`src/config/config.c`), read through the UEFI
+  SimpleFileSystem. Upstream has no built-in default: without the file it auto-detects entries.
+- Build: cross-build gnu-efi (`make -C gnu-efi-src ARCH=aarch64 CROSS_COMPILE=aarch64-linux-gnu-
+  lib gnuefi`), then `make ARCH=aarch64 PROFILE=custom FEATURES=gui,fade,discover` →
+  `visor_aa64.efi`.
+- KBL changes (`src/visor/patches/`): portrait metrics (patch 0001), a vertical row list
+  `[icon] [name]` using the full screen height (0002), vertical-list key semantics plus an
+  F1/F2 volume-key fallback (0003), and an embedded config fallback for the no-ESP device
+  (0004). The pointer/mouse feature is disabled in the build.
+- Verified: the 1080x2400 vertical layout in QEMU (x86_64 OVMF + bochs display). Hardware
+  verification of the Visor build is the next test.
 
 ### Mu-Silicium
 

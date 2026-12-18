@@ -1,6 +1,6 @@
 [submodule "external/Mu-Silicium"]
 	path = external/Mu-Silicium
 	url = https://github.com/Project-Silicium/Mu-Silicium
-[submodule "external/limine"]
-	path = external/limine
-	url = https://github.com/limine-bootloader/limine
+[submodule "external/Visor-BootManager"]
+	path = external/Visor-BootManager
+	url = https://github.com/IO-ZetZor/Visor-BootManager

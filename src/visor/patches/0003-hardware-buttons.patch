@@ -1,0 +1,89 @@
+diff --git a/src/gui/gui_run.c b/src/gui/gui_run.c
+index bcf5a07..cbddb3a 100644
+--- a/src/gui/gui_run.c
++++ b/src/gui/gui_run.c
+@@ -7,38 +7,40 @@ static void wipe16(CHAR16 *s, UINTN n) {
+ }
+ 
+ static void move_menu_focus(gui_state_t *state, UINT16 scan) {
+-    if (scan == SCAN_LEFT || scan == SCAN_RIGHT) {
+-        int right = scan == SCAN_RIGHT;
+-        if (state->power_icons && state->focus != FOCUS_ENTRIES) {
+-            if (state->focus == FOCUS_POWER && right != power_on_right(state))
+-                focus_power_action(state, POWER_HELP);
+-            else if (state->focus == FOCUS_HELP && right == power_on_right(state))
+-                state->focus = FOCUS_POWER;
+-            return;
++    /* KBL: vertical phone layout. UP/DOWN walk the entry list (or the power
++     * column when it is focused); LEFT/RIGHT switch between the two. */
++    if (scan == SCAN_UP || scan == SCAN_DOWN) {
++        int down = scan == SCAN_DOWN;
++        if (state->focus == FOCUS_ENTRIES) {
++            if (!state->entry_count) return;
++            if (down)
++                state->selected = (state->selected + 1) % state->entry_count;
++            else
++                state->selected = state->selected ? state->selected - 1
++                                                  : state->entry_count - 1;
++            state->timeout_active = 0;
++        } else if (state->focus == FOCUS_HELP) {
++            if (down) state->focus = FOCUS_POWER;
++        } else {
++            UINTN last = state->power_icons ? POWER_HELP - 1 : POWER_ACTION_COUNT - 1;
++            if (down) {
++                if (state->power_sel < last) state->power_sel++;
++                else state->focus = FOCUS_ENTRIES;
++            } else if (state->power_sel > 0) {
++                state->power_sel--;
++            } else {
++                state->focus = FOCUS_ENTRIES;
++            }
+         }
+-
+-        state->focus = FOCUS_ENTRIES;
+-        if (!state->entry_count) return;
+-        if (right)
+-            state->selected = (state->selected + 1) % state->entry_count;
+-        else
+-            state->selected = state->selected ? state->selected - 1 : state->entry_count - 1;
+         return;
+     }
+ 
+-    int up = scan == SCAN_UP;
+-    int toward_power = up == power_on_top(state);
+-    UINTN last = state->power_icons ? POWER_HELP - 1 : POWER_ACTION_COUNT - 1;
+-    if (state->focus == FOCUS_ENTRIES) {
+-        if (toward_power) focus_power_action(state, up ? last : 0);
+-    } else if (state->focus == FOCUS_HELP) {
+-        if (!toward_power) state->focus = FOCUS_ENTRIES;
+-    } else if (up && state->power_sel > 0) {
+-        state->power_sel--;
+-    } else if (!up && state->power_sel < last) {
+-        state->power_sel++;
+-    } else if (!toward_power) {
+-        state->focus = FOCUS_ENTRIES;
++    if (scan == SCAN_LEFT || scan == SCAN_RIGHT) {
++        if (state->focus == FOCUS_ENTRIES) {
++            if (scan == SCAN_LEFT) focus_power_action(state, 0);
++        } else {
++            state->focus = FOCUS_ENTRIES;
++        }
+     }
+ }
+ 
+@@ -377,6 +379,15 @@ boot_entry_t* gui_run(gui_state_t *state) {
+                         move_menu_focus(state, key.ScanCode);
+                         need_redraw = 1;
+                         break;
++                    case SCAN_F1:
++                        /* KBL: some firmwares report volume keys as F1/F2. */
++                        move_menu_focus(state, SCAN_UP);
++                        need_redraw = 1;
++                        break;
++                    case SCAN_F2:
++                        move_menu_focus(state, SCAN_DOWN);
++                        need_redraw = 1;
++                        break;
+                     case 0x17:
+                         efi_log(L"input: Esc pressed at the menu - opening options/rescue console");
+                         state->action = VISOR_ACTION_RESCUE;
