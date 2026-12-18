@@ -1,8 +1,15 @@
 diff --git a/src/boot/linux_boot.c b/src/boot/linux_boot.c
-index b0d8801..8f23be3 100644
+index b0d8801..1b5124a 100644
 --- a/src/boot/linux_boot.c
 +++ b/src/boot/linux_boot.c
-@@ -202,10 +202,192 @@ static void windows_try_bootnext(boot_entry_t *entry) {
+@@ -1,5 +1,6 @@
+ /* linux_boot.c - the boot handover: verify, register initrd, StartImage */
+ #include "linux_internal.h"
++#include "gpt_disk.h"
+ 
+ static int linux_is_pe_image(const UINT8 *data, UINTN size) {
+     if (!data || size < 0x40 || data[0] != 'M' || data[1] != 'Z') return 0;
+@@ -202,10 +203,263 @@ static void windows_try_bootnext(boot_entry_t *entry) {
      RT->ResetSystem(EfiResetCold, EFI_SUCCESS, 0, NULL);
  }
  
@@ -10,16 +17,16 @@ index b0d8801..8f23be3 100644
 +/* ---------------------------------------------------------------------
 + * KBL: bundled recovery.
 + *
-+ * Mu-Silicium's BootShim stashes the ABL DTB pointer at KBL_HANDOFF_ADDR.
-+ * ABL records the boot.img ramdisk in /chosen linux,initrd-start/end, and
-+ * that ramdisk carries a KBL resource blob (the bundled TWRP recovery's
-+ * kernel, initrd, DTB and cmdline). The recovery kernel is an EFI-stub PE
-+ * image, so it is started with LoadImage(), its cmdline as LoadOptions and
-+ * the initrd through the LINUX_EFI_INITRD_MEDIA (LoadFile2) protocol.
++ * ABL calls ExitBootServices() before entering the KBL payload, so its
++ * DTB/initrd addresses are not a stable interface - KBL does not rely on
++ * them. At this point KBL is a full UEFI platform (UFS + partition
++ * drivers), so it reads the boot partition itself: the v1 boot image's
++ * ramdisk carries a KBLR resource blob with the bundled TWRP recovery
++ * (kernel, initrd, DTB, cmdline). The recovery kernel is an EFI-stub PE,
++ * so it is started with LoadImage(), its cmdline as LoadOptions and the
++ * initrd through the LINUX_EFI_INITRD_MEDIA (LoadFile2) protocol.
 + * ------------------------------------------------------------------ */
 +
-+#define KBL_HANDOFF_ADDR   ((volatile UINT64 *)0x9FFE0000ULL)
-+#define KBL_HANDOFF_MAGIC  0x4b424c48ULL
 +#define KBL_RESOURCE_MAGIC 0x4B424C52U
 +
 +typedef struct {
@@ -31,102 +38,173 @@ index b0d8801..8f23be3 100644
 +    UINT32 reserved[5];
 +} KBL_RESOURCE;
 +
-+static UINT32 kbl_be32(const UINT8 *p) {
-+    return ((UINT32)p[0] << 24) | ((UINT32)p[1] << 16) |
-+           ((UINT32)p[2] << 8) | (UINT32)p[3];
++typedef struct {
++    UINT64 lba;
++    UINT64 sectors;
++    UINT32 sector_size;
++} KBL_PART;
++
++/* Kept allocated until the recovery kernel has been started. */
++static void *kbl_resource_buffer = NULL;
++
++static UINT32 kbl_le32(const UINT8 *p) {
++    return (UINT32)p[0] | ((UINT32)p[1] << 8) |
++           ((UINT32)p[2] << 16) | ((UINT32)p[3] << 24);
 +}
 +
-+static UINT64 kbl_be_cells(const UINT8 *p, UINT32 len) {
-+    if (len >= 8) return ((UINT64)kbl_be32(p) << 32) | kbl_be32(p + 4);
-+    return kbl_be32(p);
++static UINT64 kbl_le64(const UINT8 *p) {
++    return (UINT64)kbl_le32(p) | ((UINT64)kbl_le32(p + 4) << 32);
 +}
 +
-+static int kbl_streq(const char *a, const char *b) {
-+    while (*a && *a == *b) { a++; b++; }
-+    return *a == *b;
++static int kbl_bytes_are(const UINT8 *data, const char *want, UINTN n) {
++    for (UINTN i = 0; i < n; i++)
++        if (data[i] != (UINT8)want[i]) return 0;
++    return 1;
 +}
 +
-+/* Walk the FDT and read /chosen's initrd range. Returns 0 if absent. */
-+static int kbl_fdt_initrd(const UINT8 *d, UINT64 *out_start, UINT64 *out_end) {
-+    if (kbl_be32(d) != 0xd00dfeed) return 0;
-+    UINT32 total = kbl_be32(d + 4);
-+    UINT32 so = kbl_be32(d + 8);
-+    UINT32 ss = kbl_be32(d + 12);
-+    UINT32 szs = kbl_be32(d + 36);
-+    if (so + szs > total || ss > total) return 0;
++static int kbl_name_is(const CHAR16 *name, UINTN chars, const CHAR16 *want) {
++    UINTN i = 0;
++    for (; i < chars && name[i]; i++) {
++        CHAR16 c = name[i];
++        CHAR16 w = want[i];
++        if (c >= L'a' && c <= L'z') c -= L'a' - L'A';
++        if (w >= L'a' && w <= L'z') w -= L'a' - L'A';
++        if (!w || c != w) return 0;
++    }
++    return want[i] == 0;
++}
 +
-+    const UINT8 *p = d + so;
-+    const UINT8 *endp = p + szs;
-+    int depth = 0, in_chosen = 0, have_start = 0, have_end = 0;
-+    UINT64 start = 0, end = 0;
++/* Minimal GPT lookup by partition name (no gptrepair feature needed). */
++static int kbl_gpt_find(gpt_dev_t *dev, const CHAR16 *want, KBL_PART *part) {
++    UINT32 ss = dev->sector_size;
++    UINT8 *hdr = efi_allocate_pool(ss);
++    int found = 0;
 +
-+    while (p + 4 <= endp) {
-+        UINT32 tok = kbl_be32(p);
-+        p += 4;
-+        if (tok == 1) {
-+            const char *name = (const char *)p;
-+            UINTN len = 0;
-+            while (p + len < endp && name[len]) len++;
-+            p += (len + 1 + 3) & ~(UINTN)3;
-+            depth++;
-+            in_chosen = (depth == 2 && kbl_streq(name, "chosen"));
-+        } else if (tok == 2) {
-+            depth--;
-+            if (depth < 2) in_chosen = 0;
-+        } else if (tok == 3) {
-+            UINT32 plen = kbl_be32(p);
-+            UINT32 nameoff = kbl_be32(p + 4);
-+            p += 8;
-+            const char *pname = (const char *)(d + ss + nameoff);
-+            if (in_chosen) {
-+                if (kbl_streq(pname, "linux,initrd-start")) {
-+                    start = kbl_be_cells(p, plen);
-+                    have_start = 1;
-+                } else if (kbl_streq(pname, "linux,initrd-end")) {
-+                    end = kbl_be_cells(p, plen);
-+                    have_end = 1;
-+                }
-+            }
-+            p += (plen + 3) & ~(UINT32)3;
-+        } else if (tok == 4) {
++    if (!hdr) return 0;
++
++    for (int copy = 0; copy < 2 && !found; copy++) {
++        UINT64 lba = copy ? dev->total_sectors - 1 : 1;
++        if (EFI_ERROR(dev->read(dev, lba, 1, hdr))) continue;
++        if (kbl_le64(hdr) != 0x5452415020494645ULL) continue;
++
++        UINT64 entry_lba = kbl_le64(hdr + 72);
++        UINT32 count = kbl_le32(hdr + 80);
++        UINT32 esize = kbl_le32(hdr + 84);
++        if (count == 0 || count > 1024 || esize < 128 || esize > 4096) continue;
++
++        UINTN bytes = (UINTN)count * esize;
++        UINTN sectors = (bytes + ss - 1) / ss;
++        UINT8 *ents = efi_allocate_pool(sectors * ss);
++        if (!ents) continue;
++        if (EFI_ERROR(dev->read(dev, entry_lba, sectors, ents))) {
++            efi_free_pool(ents);
 +            continue;
-+        } else {
-+            break;
 +        }
++
++        for (UINT32 i = 0; i < count; i++) {
++            UINT8 *e = ents + (UINTN)i * esize;
++            int used = 0;
++            for (int k = 0; k < 16; k++) if (e[k]) used = 1;
++            if (!used) continue;
++
++            CHAR16 name[GPT_NAME_CHARS + 1];
++            for (int k = 0; k < GPT_NAME_CHARS; k++)
++                name[k] = (CHAR16)(e[56 + 2 * k] | (e[57 + 2 * k] << 8));
++            name[GPT_NAME_CHARS] = 0;
++
++            if (kbl_name_is(name, GPT_NAME_CHARS, want)) {
++                part->lba = kbl_le64(e + 32);
++                part->sectors = kbl_le64(e + 40) - part->lba + 1;
++                part->sector_size = ss;
++                found = 1;
++                break;
++            }
++        }
++        efi_free_pool(ents);
 +    }
 +
-+    if (have_start && have_end && end > start) {
-+        *out_start = start;
-+        *out_end = end;
-+        return 1;
++    efi_free_pool(hdr);
++    return found;
++}
++
++static EFI_STATUS kbl_read_resources(gpt_dev_t *dev, KBL_PART *part,
++                                     KBL_RESOURCE **out) {
++    UINT32 ss = part->sector_size;
++    UINT8 *hdr = efi_allocate_pool(ss);
++    if (!hdr) return EFI_OUT_OF_RESOURCES;
++
++    EFI_STATUS status = dev->read(dev, part->lba, 1, hdr);
++    if (EFI_ERROR(status) || !kbl_bytes_are(hdr, "ANDROID!", 8)) {
++        efi_free_pool(hdr);
++        return EFI_NOT_FOUND;
 +    }
-+    return 0;
++
++    UINT32 kernel_size = kbl_le32(hdr + 8);
++    UINT32 ramdisk_size = kbl_le32(hdr + 16);
++    UINT32 page = kbl_le32(hdr + 36);
++    UINT32 version = kbl_le32(hdr + 40);
++    efi_free_pool(hdr);
++
++    if (version != 1 || !ramdisk_size || !page) return EFI_NOT_FOUND;
++
++    UINT64 off = (UINT64)page * (1 + (kernel_size + page - 1) / page);
++    UINT64 sec = off / ss;
++    UINT64 skip = off % ss;
++    UINT64 total = skip + ramdisk_size;
++    UINT64 nsec = (total + ss - 1) / ss;
++
++    UINT8 *buf = efi_allocate_pool((UINTN)(nsec * ss));
++    if (!buf) return EFI_OUT_OF_RESOURCES;
++    status = dev->read(dev, part->lba + sec, nsec, buf);
++    if (EFI_ERROR(status)) {
++        efi_free_pool(buf);
++        return status;
++    }
++
++    KBL_RESOURCE *res = (KBL_RESOURCE *)(buf + skip);
++    if (res->magic != KBL_RESOURCE_MAGIC || res->version != 1 ||
++        res->total > ramdisk_size) {
++        efi_free_pool(buf);
++        return EFI_NOT_FOUND;
++    }
++
++    kbl_resource_buffer = buf;
++    *out = res;
++    return EFI_SUCCESS;
++}
++
++static EFI_STATUS kbl_load_resources(KBL_RESOURCE **out) {
++    UINTN count = 0;
++    EFI_HANDLE *disks = gpt_disk_enum(&count);
++    EFI_STATUS status = EFI_NOT_FOUND;
++
++    if (!disks) return EFI_NOT_FOUND;
++
++    for (UINTN i = 0; i < count && EFI_ERROR(status); i++) {
++        gpt_dev_t dev;
++        if (!gpt_disk_from_bio(&dev, disks[i])) continue;
++
++        KBL_PART part;
++        if (kbl_gpt_find(&dev, L"boot", &part))
++            status = kbl_read_resources(&dev, &part, out);
++
++        gpt_disk_close(&dev);
++    }
++
++    efi_free_pool(disks);
++    return status;
 +}
 +
 +static EFI_STATUS kbl_boot_recovery(boot_entry_t *entry, EFI_SYSTEM_TABLE *st) {
 +    EFI_STATUS status;
-+    UINT64 ramdisk_start = 0, ramdisk_end = 0;
++    KBL_RESOURCE *res = NULL;
 +    (void)entry; (void)st;
 +
-+    if (KBL_HANDOFF_ADDR[1] != KBL_HANDOFF_MAGIC) {
-+        efi_log(L"kbl-recovery: no ABL DTB handoff");
-+        efi_print(L"Recovery: no handoff info\r\n");
-+        return EFI_NOT_FOUND;
-+    }
-+
-+    UINT8 *dtb = (UINT8 *)(UINTN)KBL_HANDOFF_ADDR[0];
-+    if (!kbl_fdt_initrd(dtb, &ramdisk_start, &ramdisk_end)) {
-+        efi_log(L"kbl-recovery: no initrd in /chosen");
-+        efi_print(L"Recovery: no ramdisk address\r\n");
-+        return EFI_NOT_FOUND;
-+    }
-+
-+    KBL_RESOURCE *res = (KBL_RESOURCE *)(UINTN)ramdisk_start;
-+    if (res->magic != KBL_RESOURCE_MAGIC || res->version != 1 ||
-+        (UINT64)res->total > ramdisk_end - ramdisk_start) {
-+        efi_log(L"kbl-recovery: resource blob not found");
-+        efi_print(L"Recovery: bad resources\r\n");
-+        return EFI_NOT_FOUND;
++    status = kbl_load_resources(&res);
++    if (EFI_ERROR(status)) {
++        efi_log(L"kbl-recovery: no KBL resources in the boot partition");
++        efi_print(L"Recovery: resources not found\r\n");
++        return status;
 +    }
 +
 +    UINT8 *base   = (UINT8 *)res;

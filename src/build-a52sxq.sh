@@ -104,10 +104,11 @@ if [[ -f $RECOVERY_IMG ]]; then
   RESOURCES=$BUILD_ROOT/kbl-recovery.bin
   python3 "$ROOT/src/tools/kbl-recovery-pack.py" "$RECOVERY_IMG" "$RESOURCES" \
     --manifest "$BUILD_ROOT/kbl-recovery.txt"
-  # 0xA1000000 is the "KBL Recovery RAM" window reserved in a52sxq
-  # MemoryMapLib, so ABL's ramdisk copy cannot land in UEFI heap.
+  # The ramdisk address is left as Mu's default: KBL does not use ABL's
+  # placement, it reads the boot partition back from UEFI (see Visor's
+  # kbl_recovery entry).
   python3 "$ROOT/src/tools/kbl-embed-ramdisk.py" "$OUT/boot-a52sxq-visor.img" \
-    "$RESOURCES" --ramdisk-addr 0xA1000000 -o "$OUT/boot-a52sxq-recovery.img"
+    "$RESOURCES" -o "$OUT/boot-a52sxq-recovery.img"
   BOOT_IMG=$OUT/boot-a52sxq-recovery.img
 else
   echo "WARN: $RECOVERY_IMG not found - building without the bundled recovery"
