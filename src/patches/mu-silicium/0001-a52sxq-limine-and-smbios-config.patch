@@ -21,7 +21,7 @@ index b6be4a5..42f1087 100644
  FvAlignment        = 8
  ERASE_POLARITY     = 1
 diff --git a/Silicon/Silicium/SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTable.c b/Silicon/Silicium/SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTable.c
-index fe0c0d9..2dbddb1 100644
+index fe0c0d9..b834fc4 100644
 --- a/Silicon/Silicium/SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTable.c
 +++ b/Silicon/Silicium/SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTable.c
 @@ -451,6 +451,30 @@ RegisterSmBiosTables ()
@@ -38,7 +38,7 @@ index fe0c0d9..2dbddb1 100644
 +  {
 +    STATIC CONST CHAR8  mKblLimineConfig[] =
 +      "limine:config:timeout: no\n"
-+      "term_font_scale: 2\n"
++      "term_font_scale: 3\n"
 +      "/KBL test entry\n"
 +      "    comment: Placeholder entry - navigation test only\n"
 +      "    protocol: efi_chainload\n"

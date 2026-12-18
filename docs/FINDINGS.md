@@ -296,7 +296,7 @@ and `PlatformBootManagerUnableToBoot` showed the Silicium "No Operating System F
 not guaranteed to be tried). Fixed by launching Limine directly from
 `PlatformBootManagerAfterConsole` (patch 0002) with GOP diagnostic markers
 (magenta = launching, red = load failed, yellow = Limine returned). Its config is embedded in
-the SMBIOS Type 11 OEM string (`timeout: no`, `term_font_scale: 2`, one placeholder entry);
+the SMBIOS Type 11 OEM string (`timeout: no`, `term_font_scale: 3`, one placeholder entry);
 the stock desktop look is otherwise untouched. Hardware verification of patch 0002 pending.
 
 ### Limine

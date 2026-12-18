@@ -1,0 +1,49 @@
+diff --git a/common/lib/config.c b/common/lib/config.c
+index 1d8dce1..63f41ad 100644
+--- a/common/lib/config.c
++++ b/common/lib/config.c
+@@ -222,6 +222,32 @@ bool init_config_smbios(void) {
+     return false;
+ }
+ 
++bool smbios_config_present(void) {
++    struct smbios_walk walk;
++    if (!smbios_walk_start(&walk)) {
++        return false;
++    }
++
++    struct smbios_struct_header *hdr;
++    size_t struct_size;
++    while ((hdr = smbios_walk_next(&walk, &struct_size)) != NULL) {
++        if (hdr->type == 11 && hdr->length >= sizeof(struct smbios_struct_header)) {
++            const char *string_data = (void *)((uintptr_t) hdr + hdr->length);
++            size_t string_area_size = struct_size - hdr->length;
++
++            size_t prefix_len = sizeof("limine:config:") - 1;
++            if (string_area_size > prefix_len && !strncmp(string_data, "limine:config:", prefix_len)) {
++                size_t total_len = strnlen(string_data, string_area_size);
++                if (total_len > prefix_len) {
++                    return true;
++                }
++            }
++        }
++    }
++
++    return false;
++}
++
+ #define MAX_MENU_NESTING 64
+ 
+ static struct menu_entry *create_menu_tree(void) {
+diff --git a/common/lib/config.h b/common/lib/config.h
+index 1bdb524..9beb45c 100644
+--- a/common/lib/config.h
++++ b/common/lib/config.h
+@@ -30,6 +30,7 @@ extern struct menu_entry *menu_tree;
+ 
+ int init_config_disk(struct volume *part);
+ bool init_config_smbios(void);
++bool smbios_config_present(void);
+ int init_config(size_t config_size);
+ 
+ #if defined(UEFI)

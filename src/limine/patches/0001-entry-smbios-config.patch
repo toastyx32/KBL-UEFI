@@ -1,62 +1,20 @@
 diff --git a/common/entry.s3.c b/common/entry.s3.c
-index 0416ea7..0e3c2ec 100644
+index 0416ea7..6d83d36 100644
 --- a/common/entry.s3.c
 +++ b/common/entry.s3.c
-@@ -27,12 +27,25 @@
- #include <sys/cpu.h>
- #include <libfdt.h>
- 
-+
-+/* KBL DEBUG markers (temporary): GOP blocks marking entry stages. */
-+static void kbl_marker(size_t x, uint32_t rgb) {
-+    struct efi_guid gop_guid = EFI_GRAPHICS_OUTPUT_PROTOCOL_GUID;
-+    struct efi_graphics_output_protocol *gop = NULL;
-+    union efi_graphics_output_blt_pixel_union px;
-+    if (gBS->locate_protocol(&gop_guid, NULL, (void **)&gop)) return;
-+    if (!gop || !gop->blt) return;
-+    px.raw = rgb;
-+    gop->blt(gop, &px.pixel, EFI_BLT_VIDEO_FILL, 0, 0, x, 0, 80, 80, 0);
-+}
-+
- void stage3_common(void);
- 
- #if defined(UEFI)
- noreturn void uefi_entry(efi_handle image_handle, struct efi_system_table *system_table) {
-     gST = system_table;
-     gBS = system_table->boot_services;
-+    kbl_marker(0, 0x00FF00FF);
-     gRT = system_table->runtime_services;
-     efi_image_handle = image_handle;
- 
-@@ -88,6 +101,16 @@ noreturn void uefi_entry(efi_handle image_handle, struct efi_system_table *syste
+@@ -88,6 +88,15 @@ noreturn void uefi_entry(efi_handle image_handle, struct efi_system_table *syste
      for (size_t j = 0; j < 25; j++) {
          if (current_handle == NULL) {
  could_not_match:
-+            kbl_marker(100, 0x0000FFFF); /* cyan: could_not_match */
 +            /* KBL a52sxq: the config can be embedded in SMBIOS (Type 11
 +             * "limine:config:") instead of on a volume; this device has
-+             * no ESP. menu() re-reads it. (KBL glue patch, not UI code.) */
-+            if (init_config_smbios()) {
-+                kbl_marker(200, 0x0000FF00); /* green: smbios config ok */
++             * no ESP. Presence check only: menu() performs the actual
++             * init_config_smbios() itself (init_config is not idempotent
++             * - it advances config_b2sum). (KBL glue patch, not UI code.) */
++            if (smbios_config_present()) {
 +                stage3_common();
 +            }
-+            kbl_marker(200, 0x000000FF); /* red: smbios config failed */
 +
              print("WARNING: Could not meaningfully match the boot device handle with a volume.\n");
              print("         Using the first volume containing a Limine configuration!\n");
              print("\n");
-@@ -227,11 +250,14 @@ noreturn void stage3_common(void) {
- #endif
- #endif
- 
-+    kbl_marker(300, 0x000000FF); /* blue: stage3_common */
-     term_notready();
- 
- #if defined(UEFI)
-     init_bli();
- #endif
- 
-+    kbl_marker(400, 0x00FFFF00); /* yellow: entering menu */
-     menu(true);
-+    kbl_marker(500, 0x00FFFFFF); /* white: menu returned */
- }

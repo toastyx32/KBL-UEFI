@@ -28,7 +28,7 @@ boot.img (header v1, Mu-Silicium format)
   The string content is generated from `limine/limine.conf`; the build script verifies they
   match.
 - Colours, layout and fonts are Limine's desktop defaults. The only config keys set are
-  `timeout: no` (wait for the user) and `term_font_scale: 2` (readable on the phone).
+  `timeout: no` (wait for the user) and `term_font_scale: 3` (readable on the phone).
 - No mouse driver is linked: `common/drivers/mouse.c` is replaced by the no-op stub, which
   `menu.c`/`getchar.c` already handle ("no mouse present").
 - Volume keys navigate because Mu-Silicium's `ButtonsDxe` reports them on the UEFI console
