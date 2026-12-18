@@ -1,0 +1,38 @@
+diff --git a/common/menu.c b/common/menu.c
+index 9de4dc8..05d66c5 100644
+--- a/common/menu.c
++++ b/common/menu.c
+@@ -2193,24 +2193,22 @@ refresh:
+             if (max_entries != 0) {
+                 size_t primary_row = 1 + header_offset - (has_secondary_help ? 2 : 0);
+                 if (selected_menu_entry->sub == NULL) {
+-                    if (editor_enabled) {
+-                        set_cursor_pos_helper((terms[0]->cols - 37) / 2, primary_row);
+-                        print("%sARROWS\e[0m Select    %sENTER\e[0m Boot    %sE\e[0m Edit",
+-                              interface_help_colour, interface_help_colour, interface_help_colour);
+-                    } else {
+-                        set_cursor_pos_helper((terms[0]->cols - 27) / 2, primary_row);
+-                        print("%sARROWS\e[0m Select    %sENTER\e[0m Boot",
+-                              interface_help_colour, interface_help_colour);
+-                    }
++                    /* KBL a52sxq: no keyboard on this device - volume keys
++                     * navigate, power confirms. (Help text only.) */
++                    set_cursor_pos_helper((terms[0]->cols - 27) / 2, primary_row);
++                    print("%sVOLUME\e[0m Select    %sPOWER\e[0m Boot",
++                          interface_help_colour, interface_help_colour);
+                 } else {
+                     const char *action = selected_menu_entry->expanded ? "Collapse" : "Expand";
+                     size_t len = 23 + strlen(action);
+                     set_cursor_pos_helper((terms[0]->cols - len) / 2, primary_row);
+-                    print("%sARROWS\e[0m Select    %sENTER\e[0m %s",
++                    print("%sVOLUME\e[0m Select    %sPOWER\e[0m %s",
+                           interface_help_colour, interface_help_colour, action);
+                 }
+             }
+-            if (has_secondary_help) {
++            /* KBL a52sxq: no keyboard, so no E/B/S/U secondary actions
++             * are offered (their key handlers are simply unreachable). */
++            if (false && has_secondary_help) {
+                 size_t secondary_row = 1 + header_offset;
+ #if defined(UEFI)
+                 print_secondary_help(secondary_row, reboot_to_firmware_supported, uefi_shell_supported, editor_enabled);
