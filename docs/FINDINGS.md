@@ -189,6 +189,9 @@ Free gaps of at least 16 MiB found in the same map: `0x83600000` (49 MiB), `0x9C
 Notes:
 
 - The firmware volume at `0xCE000000` did not collide with any reserved region.
+- Mu's own `MemoryMapLib` is the authority for the current firmware (it differs from the
+  stock DTB map): UEFI FD `0x9FD00000`, SEC heap `0x9FF00000`, stack `0x9FF90000`, KBL handoff
+  page `0x9FFE0000`, DXE heap split around the 70 MiB KBL Recovery window at `0xA1000000`.
 - Mu-Silicium's proven a52sxq layout is different and also safe: UEFI FD `0x9FD00000`
   (2 MiB), SEC heap `0x9FF00000`, stack `0x9FF90000`, log buffer `0x9FFF7000` - all inside the
   free gap between `0x9C700000` and `0xB0400000`.
@@ -220,6 +223,27 @@ is flagged not bootable - Android cannot start without `/data`. Details:
 [`KBL-STORE.md`](KBL-STORE.md).
 
 ## 10. Recovery
+
+### Bundled in boot.img (KBL recovery entry)
+
+The TWRP recovery (69 MB: 42 MB EFI-stub kernel, 25 MB ramdisk, 466 KB DTB, cmdline) does not
+fit the 2 MiB firmware volume, so it travels in the `boot.img` ramdisk:
+
+1. `src/tools/kbl-recovery-pack.py` extracts kernel/ramdisk/DTB/cmdline from `recovery.img`
+   (boot header v2) into a `KBLR` resource blob (offsets, 4 KiB aligned).
+2. `src/tools/kbl-embed-ramdisk.py` puts it in the v1 boot image's ramdisk slot and points
+   `ramdisk_addr` at `0xA1000000`, a 70 MiB "KBL Recovery RAM" window reserved in
+   `a52sxq` `MemoryMapLib` (carved out of the DXE heap).
+3. Mu's BootShim stashes the ABL DTB pointer at `0x9FFE0000` (also reserved) before jumping
+   into the firmware. ABL records the loaded ramdisk in `/chosen linux,initrd-start/end`.
+4. A Visor entry with `kbl_recovery = 1` walks that FDT, finds the initrd range, parses the
+   resource blob, installs the recovery DTB as an EFI configuration table, then boots the
+   kernel through `LoadImage` with the cmdline as `LoadOptions` and the initrd through the
+   `LINUX_EFI_INITRD_MEDIA` (LoadFile2) protocol.
+
+The recovery is read from `.build/twrp-build/.../recovery.img`; nothing on the device is
+written except the `boot` partition that the installer already targets.
+
 
 KBL Recovery is a TWRP 12.1 fork for `a52sxq`, bundled as a resource in the KBL ramdisk and
 never written to the `recovery` partition. The normal TWRP on `recovery` remains chainloadable

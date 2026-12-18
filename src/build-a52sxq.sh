@@ -92,13 +92,33 @@ python3 build_uefi.py -d a52sxq -r "$MODE"
 
 mkdir -p "$OUT/twrp-zips"
 cp Mu-a52sxq.img "$OUT/boot-a52sxq-visor.img"
+BOOT_IMG=$OUT/boot-a52sxq-visor.img
+
+# --- 3b. Bundle the TWRP recovery in the boot ramdisk -------------------
+# The kernel is loaded by ABL; its address lands in the DTB /chosen node,
+# which BootShim stashes for the boot manager. Only the recovery partition
+# is read (never written) to build this image.
+RECOVERY_IMG=${RECOVERY_IMG:-$BUILD_ROOT/twrp-build/out/target/product/a52sxq/recovery.img}
+if [[ -f $RECOVERY_IMG ]]; then
+  echo "==> Bundled recovery"
+  RESOURCES=$BUILD_ROOT/kbl-recovery.bin
+  python3 "$ROOT/src/tools/kbl-recovery-pack.py" "$RECOVERY_IMG" "$RESOURCES" \
+    --manifest "$BUILD_ROOT/kbl-recovery.txt"
+  # 0xA1000000 is the "KBL Recovery RAM" window reserved in a52sxq
+  # MemoryMapLib, so ABL's ramdisk copy cannot land in UEFI heap.
+  python3 "$ROOT/src/tools/kbl-embed-ramdisk.py" "$OUT/boot-a52sxq-visor.img" \
+    "$RESOURCES" --ramdisk-addr 0xA1000000 -o "$OUT/boot-a52sxq-recovery.img"
+  BOOT_IMG=$OUT/boot-a52sxq-recovery.img
+else
+  echo "WARN: $RECOVERY_IMG not found - building without the bundled recovery"
+fi
 
 # --- 4. TWRP installer zip (backs up boot first, flashes boot only) -----
 echo "==> Installer zip"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/META-INF/com/google/android" "$WORK/LICENSES"
-cp "$OUT/boot-a52sxq-visor.img" "$WORK/boot.img"
+cp "$BOOT_IMG" "$WORK/boot.img"
 cp "$VISOR_SRC/LICENSE" "$WORK/LICENSES/VISOR-LICENSE"
 cp "$MU/LICENSE" "$WORK/LICENSES/MU-SILICIUM-LICENSE"
 cat > "$WORK/META-INF/com/google/android/update-binary" <<'EOF'
@@ -118,5 +138,5 @@ chmod +x "$WORK/META-INF/com/google/android/update-binary"
 echo '0' > "$WORK/META-INF/com/google/android/updater-script"
 (cd "$WORK" && zip -qr "$OUT/twrp-zips/kbl-visor-installer-a52sxq.zip" .)
 
-echo "Done: $OUT/boot-a52sxq-visor.img"
+echo "Done: $BOOT_IMG"
 echo "Done: $OUT/twrp-zips/kbl-visor-installer-a52sxq.zip"

@@ -1,0 +1,29 @@
+diff --git a/src/config/config_entry.c b/src/config/config_entry.c
+index f280130..b5bb023 100644
+--- a/src/config/config_entry.c
++++ b/src/config/config_entry.c
+@@ -83,6 +83,7 @@ EFI_STATUS parse_entry(config_t *config, CHAR16 **lines, UINTN *idx,
+     CHAR16 *luks_key_path = NULL;
+     CHAR16 *luks_cmdline = NULL;
+     CHAR16 *luks_preset = NULL;
++    int kbl_recovery = 0;
+ 
+     int braced = 0;
+     for (CHAR16 *h = lines[*idx]; *h; h++)
+@@ -162,6 +163,8 @@ EFI_STATUS parse_entry(config_t *config, CHAR16 **lines, UINTN *idx,
+             } else if (efi_strcmp(key, L"luks_preset") == 0 ||
+                        efi_strcmp(key, L"luks_initramfs") == 0) {
+                 set_char16(&luks_preset, efi_strdup(value));
++            } else if (efi_strcmp(key, L"kbl_recovery") == 0) {
++                kbl_recovery = (*value == '1' || *value == 't' || *value == 'y');
+             }
+         }
+         (*idx)++;
+@@ -193,6 +196,7 @@ EFI_STATUS parse_entry(config_t *config, CHAR16 **lines, UINTN *idx,
+         if (e && has_color) { e->color = color; e->has_color = 1; }
+         if (e && color_role >= 0) e->color_role = color_role;
+         if (e) e->icon_size = entry_icon_size;
++        if (e) e->kbl_recovery = kbl_recovery;
+         if (e && has_sha256) {
+             for (int i = 0; i < 32; i++) e->sha256[i] = sha256_buf[i];
+             e->has_sha256 = 1;

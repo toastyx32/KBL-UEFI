@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Pack the bundled TWRP recovery into a KBL resource blob.
+
+The blob is carried in the boot.img ramdisk. Mu-Silicium's BootShim stashes
+the ABL DTB pointer, so the KBL boot manager can find the ramdisk through
+/chosen linux,initrd-start/end and read this blob.
+
+Layout (little endian, all offsets relative to the blob start, 4 KiB aligned):
+
+    u32 magic          'KBLR'
+    u32 version        1
+    u32 total_size
+    u32 kernel_off, kernel_size
+    u32 initrd_off, initrd_size
+    u32 dtb_off, dtb_size
+    u32 cmdline_off, cmdline_size
+    u32 reserved[5]
+
+Usage: kbl-recovery-pack.py RECOVERY_IMG OUTPUT [--manifest OUTPUT.txt]
+"""
+
+import argparse
+import struct
+import sys
+from pathlib import Path
+
+MAGIC = 0x4B424C52  # 'KBLR' as little-endian bytes
+VERSION = 1
+HEADER = struct.Struct("<11I5I")
+ALIGN = 4096
+
+
+def u32(data, off):
+    return struct.unpack_from("<I", data, off)[0]
+
+
+def cstr(data, off, size):
+    raw = data[off:off + size].split(b"\0", 1)[0]
+    return raw.decode("ascii", "replace")
+
+
+def pad(value, align=ALIGN):
+    return (value + align - 1) // align * align
+
+
+def parse_boot_v2(data):
+    """Return (kernel, ramdisk, dtb, cmdline) from a v0-v2 boot image."""
+    if data[:8] != b"ANDROID!":
+        raise ValueError("not an Android boot image")
+    page = u32(data, 36)
+    kernel_size = u32(data, 8)
+    ramdisk_size = u32(data, 16)
+    second_size = u32(data, 24)
+    dtbo_size = u32(data, 1632)
+    dtb_size = u32(data, 1648)
+    cmdline = (cstr(data, 64, 512) + cstr(data, 608, 1024)).strip()
+
+    off = page
+    kernel = data[off:off + kernel_size]
+    off += pad(kernel_size)
+    ramdisk = data[off:off + ramdisk_size]
+    off += pad(ramdisk_size)
+    off += pad(second_size)
+    off += pad(dtbo_size)
+    dtb = data[off:off + dtb_size]
+    return kernel, ramdisk, dtb, cmdline
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("recovery", type=Path, help="TWRP recovery.img (boot v2)")
+    ap.add_argument("output", type=Path, help="resource blob to write")
+    ap.add_argument("--manifest", type=Path, help="optional text manifest")
+    args = ap.parse_args()
+
+    data = args.recovery.read_bytes()
+    kernel, ramdisk, dtb, cmdline = parse_boot_v2(data)
+    if not kernel or not ramdisk:
+        sys.exit("recovery image has no kernel/ramdisk")
+
+    payloads = [kernel, ramdisk, dtb, cmdline.encode("ascii") + b"\0"]
+    sizes = [len(p) for p in payloads]
+    offsets = []
+    off = HEADER.size
+    for size in sizes:
+        offsets.append(off)
+        off += pad(size)
+
+    total = off
+    header = HEADER.pack(
+        MAGIC, VERSION, total,
+        offsets[0], sizes[0],
+        offsets[1], sizes[1],
+        offsets[2], sizes[2],
+        offsets[3], sizes[3],
+        0, 0, 0, 0, 0,
+    )
+
+    blob = bytearray(total)
+    blob[:HEADER.size] = header
+    for start, payload in zip(offsets, payloads):
+        blob[start:start + len(payload)] = payload
+
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_bytes(blob)
+
+    text = (
+        f"resource blob: {total} bytes\n"
+        f"  kernel  off=0x{offsets[0]:x} size={sizes[0]}\n"
+        f"  initrd  off=0x{offsets[1]:x} size={sizes[1]}\n"
+        f"  dtb     off=0x{offsets[2]:x} size={sizes[2]}\n"
+        f"  cmdline off=0x{offsets[3]:x} size={sizes[3]}: {cmdline}\n"
+    )
+    print(text, end="")
+    if args.manifest:
+        args.manifest.write_text(text)
+
+
+if __name__ == "__main__":
+    main()

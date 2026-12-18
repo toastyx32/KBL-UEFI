@@ -60,8 +60,9 @@ Expected: Mu-Silicium boots, then Visor shows a vertical list (Android A, Androi
 KBL Recovery, UEFI Shell) using the full portrait screen, with Power Off / Reboot buttons
 under it and a `VOL: Select   POWER: Boot` hint. Volume Up/Down should move the selection
 (entries, then the buttons); Power opens a No/Yes confirmation (default No) before booting,
-powering off or rebooting. The placeholder entries will fail to load, which is expected -
-there is no boot functionality yet.
+powering off or rebooting. The Android placeholder entries will fail to load, which is
+expected. Choosing **KBL Recovery** (confirm Yes) should start the bundled TWRP recovery
+from the boot ramdisk - it does not touch `recovery`, `userdata` or `super`.
 
 History: the first UEFI attempts hung on the bootloader screen (see
 [`FINDINGS.md`](FINDINGS.md#12-hardware-test-log)). Mu-Silicium then booted and Limine appeared;

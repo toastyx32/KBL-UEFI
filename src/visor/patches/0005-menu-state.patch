@@ -1,8 +1,18 @@
 diff --git a/src/include/gui.h b/src/include/gui.h
-index 2450553..dead434 100644
+index 2450553..4edd152 100644
 --- a/src/include/gui.h
 +++ b/src/include/gui.h
-@@ -194,6 +194,12 @@ typedef struct gui_state {
+@@ -157,6 +157,9 @@ typedef struct boot_entry {
+     UINTN   snap_sel;
+ 
+     EFI_HANDLE hp_volume;
++
++    /* KBL: entry boots the bundled recovery from the resource blob. */
++    int kbl_recovery;
+ } boot_entry_t;
+ 
+ typedef struct gui_state {
+@@ -194,6 +197,12 @@ typedef struct gui_state {
      int running;
      int action;
  

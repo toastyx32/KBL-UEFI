@@ -1,0 +1,197 @@
+diff --git a/src/boot/linux_boot.c b/src/boot/linux_boot.c
+index b0d8801..8f23be3 100644
+--- a/src/boot/linux_boot.c
++++ b/src/boot/linux_boot.c
+@@ -202,10 +202,192 @@ static void windows_try_bootnext(boot_entry_t *entry) {
+     RT->ResetSystem(EfiResetCold, EFI_SUCCESS, 0, NULL);
+ }
+ 
++
++/* ---------------------------------------------------------------------
++ * KBL: bundled recovery.
++ *
++ * Mu-Silicium's BootShim stashes the ABL DTB pointer at KBL_HANDOFF_ADDR.
++ * ABL records the boot.img ramdisk in /chosen linux,initrd-start/end, and
++ * that ramdisk carries a KBL resource blob (the bundled TWRP recovery's
++ * kernel, initrd, DTB and cmdline). The recovery kernel is an EFI-stub PE
++ * image, so it is started with LoadImage(), its cmdline as LoadOptions and
++ * the initrd through the LINUX_EFI_INITRD_MEDIA (LoadFile2) protocol.
++ * ------------------------------------------------------------------ */
++
++#define KBL_HANDOFF_ADDR   ((volatile UINT64 *)0x9FFE0000ULL)
++#define KBL_HANDOFF_MAGIC  0x4b424c48ULL
++#define KBL_RESOURCE_MAGIC 0x4B424C52U
++
++typedef struct {
++    UINT32 magic, version, total;
++    UINT32 kernel_off, kernel_size;
++    UINT32 initrd_off, initrd_size;
++    UINT32 dtb_off, dtb_size;
++    UINT32 cmdline_off, cmdline_size;
++    UINT32 reserved[5];
++} KBL_RESOURCE;
++
++static UINT32 kbl_be32(const UINT8 *p) {
++    return ((UINT32)p[0] << 24) | ((UINT32)p[1] << 16) |
++           ((UINT32)p[2] << 8) | (UINT32)p[3];
++}
++
++static UINT64 kbl_be_cells(const UINT8 *p, UINT32 len) {
++    if (len >= 8) return ((UINT64)kbl_be32(p) << 32) | kbl_be32(p + 4);
++    return kbl_be32(p);
++}
++
++static int kbl_streq(const char *a, const char *b) {
++    while (*a && *a == *b) { a++; b++; }
++    return *a == *b;
++}
++
++/* Walk the FDT and read /chosen's initrd range. Returns 0 if absent. */
++static int kbl_fdt_initrd(const UINT8 *d, UINT64 *out_start, UINT64 *out_end) {
++    if (kbl_be32(d) != 0xd00dfeed) return 0;
++    UINT32 total = kbl_be32(d + 4);
++    UINT32 so = kbl_be32(d + 8);
++    UINT32 ss = kbl_be32(d + 12);
++    UINT32 szs = kbl_be32(d + 36);
++    if (so + szs > total || ss > total) return 0;
++
++    const UINT8 *p = d + so;
++    const UINT8 *endp = p + szs;
++    int depth = 0, in_chosen = 0, have_start = 0, have_end = 0;
++    UINT64 start = 0, end = 0;
++
++    while (p + 4 <= endp) {
++        UINT32 tok = kbl_be32(p);
++        p += 4;
++        if (tok == 1) {
++            const char *name = (const char *)p;
++            UINTN len = 0;
++            while (p + len < endp && name[len]) len++;
++            p += (len + 1 + 3) & ~(UINTN)3;
++            depth++;
++            in_chosen = (depth == 2 && kbl_streq(name, "chosen"));
++        } else if (tok == 2) {
++            depth--;
++            if (depth < 2) in_chosen = 0;
++        } else if (tok == 3) {
++            UINT32 plen = kbl_be32(p);
++            UINT32 nameoff = kbl_be32(p + 4);
++            p += 8;
++            const char *pname = (const char *)(d + ss + nameoff);
++            if (in_chosen) {
++                if (kbl_streq(pname, "linux,initrd-start")) {
++                    start = kbl_be_cells(p, plen);
++                    have_start = 1;
++                } else if (kbl_streq(pname, "linux,initrd-end")) {
++                    end = kbl_be_cells(p, plen);
++                    have_end = 1;
++                }
++            }
++            p += (plen + 3) & ~(UINT32)3;
++        } else if (tok == 4) {
++            continue;
++        } else {
++            break;
++        }
++    }
++
++    if (have_start && have_end && end > start) {
++        *out_start = start;
++        *out_end = end;
++        return 1;
++    }
++    return 0;
++}
++
++static EFI_STATUS kbl_boot_recovery(boot_entry_t *entry, EFI_SYSTEM_TABLE *st) {
++    EFI_STATUS status;
++    UINT64 ramdisk_start = 0, ramdisk_end = 0;
++    (void)entry; (void)st;
++
++    if (KBL_HANDOFF_ADDR[1] != KBL_HANDOFF_MAGIC) {
++        efi_log(L"kbl-recovery: no ABL DTB handoff");
++        efi_print(L"Recovery: no handoff info\r\n");
++        return EFI_NOT_FOUND;
++    }
++
++    UINT8 *dtb = (UINT8 *)(UINTN)KBL_HANDOFF_ADDR[0];
++    if (!kbl_fdt_initrd(dtb, &ramdisk_start, &ramdisk_end)) {
++        efi_log(L"kbl-recovery: no initrd in /chosen");
++        efi_print(L"Recovery: no ramdisk address\r\n");
++        return EFI_NOT_FOUND;
++    }
++
++    KBL_RESOURCE *res = (KBL_RESOURCE *)(UINTN)ramdisk_start;
++    if (res->magic != KBL_RESOURCE_MAGIC || res->version != 1 ||
++        (UINT64)res->total > ramdisk_end - ramdisk_start) {
++        efi_log(L"kbl-recovery: resource blob not found");
++        efi_print(L"Recovery: bad resources\r\n");
++        return EFI_NOT_FOUND;
++    }
++
++    UINT8 *base   = (UINT8 *)res;
++    UINT8 *kernel = base + res->kernel_off;
++    UINT8 *initrd = base + res->initrd_off;
++    UINT8 *rdtb   = base + res->dtb_off;
++    CHAR8 *cmd    = (CHAR8 *)(base + res->cmdline_off);
++
++    efi_log(L"kbl-recovery: booting bundled recovery");
++    { CHAR16 m[96]; SPrint(m, sizeof(m),
++        L"kbl-recovery: kernel=%d initrd=%d dtb=%d",
++        (int)res->kernel_size, (int)res->initrd_size, (int)res->dtb_size);
++      efi_log(m); }
++
++    EFI_GUID dt_guid = EFI_DTB_TABLE_GUID;
++    status = BS->InstallConfigurationTable(&dt_guid, rdtb);
++    if (EFI_ERROR(status))
++        efi_log(L"kbl-recovery: InstallConfigurationTable failed");
++
++    EFI_HANDLE h = NULL;
++    status = BS->LoadImage(FALSE, IH, NULL, kernel, res->kernel_size, &h);
++    if (EFI_ERROR(status)) {
++        CHAR16 m[96]; SPrint(m, sizeof(m),
++            L"kbl-recovery: LoadImage 0x%lx", (long)status); efi_log(m);
++        efi_print(L"Recovery LoadImage failed\r\n");
++        return status;
++    }
++
++    EFI_LOADED_IMAGE *li = NULL;
++    status = BS->HandleProtocol(h, &gEfiLoadedImageProtocolGuid, (void **)&li);
++    if (!EFI_ERROR(status) && cmd && res->cmdline_size) {
++        UINTN n = res->cmdline_size;
++        CHAR16 *opts = efi_allocate_pool((n + 1) * sizeof(CHAR16));
++        if (opts) {
++            for (UINTN i = 0; i < n; i++) opts[i] = (CHAR16)cmd[i];
++            opts[n] = 0;
++            li->LoadOptions = opts;
++            li->LoadOptionsSize = (UINT32)((n + 1) * sizeof(CHAR16));
++        }
++    }
++
++    EFI_HANDLE initrd_handle = initrd_register(initrd, res->initrd_size);
++    if (!initrd_handle) {
++        efi_log(L"kbl-recovery: initrd registration failed");
++        BS->UnloadImage(h);
++        return EFI_OUT_OF_RESOURCES;
++    }
++
++    efi_log(L"kbl-recovery: StartImage");
++    efi_log_close();
++    status = BS->StartImage(h, NULL, NULL);
++
++    initrd_unregister(initrd_handle);
++    BS->UnloadImage(h);
++    return status;
++}
++
+ EFI_STATUS visor_boot(boot_entry_t *entry, EFI_SYSTEM_TABLE *st) {
+     EFI_STATUS status;
+     UINTN kernel_size = 0;
+ 
++    if (entry->kbl_recovery) {
++        return kbl_boot_recovery(entry, st);
++    }
++
+     if (visor_windows_bootnext && entry_is_windows(entry)) {
+         if (entry->has_sha256)
+             efi_log(L"bootnext: entry pins a sha256 - chainloading so the hash is checked");
