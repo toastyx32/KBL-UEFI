@@ -73,6 +73,33 @@ def merge_dtbo(dtb, dtbo):
         return dtb
 
 
+def set_psci_node(dtb, method="smc"):
+    """Add /psci if the DTB has none (ABL normally adds it at boot)."""
+    import shutil
+    import subprocess
+    import tempfile
+
+    if not shutil.which("fdtput"):
+        print("warning: fdtput not found - /psci not added", file=sys.stderr)
+        return dtb
+    with tempfile.NamedTemporaryFile(suffix=".dtb", delete=False) as tmp:
+        tmp.write(dtb)
+        path = tmp.name
+    try:
+        probe = subprocess.run(["fdtget", path, "/psci", "method"],
+                               capture_output=True)
+        if probe.returncode == 0:
+            return dtb
+        subprocess.run(["fdtput", "-c", path, "/psci"], capture_output=True)
+        subprocess.run(["fdtput", "-t", "s", path, "/psci", "compatible",
+                        "arm,psci-1.0"], check=True)
+        subprocess.run(["fdtput", "-t", "s", path, "/psci", "method",
+                        method], check=True)
+        return Path(path).read_bytes()
+    finally:
+        Path(path).unlink(missing_ok=True)
+
+
 def set_memory_node(dtb, memory_dtb):
     """Copy /memory from the stock device DTB (the recovery DTB leaves it empty)."""
     import shutil
@@ -164,6 +191,8 @@ def main():
                     help="appended to the recovery cmdline (default: %(default)s)")
     ap.add_argument("--no-merge-dtbo", action="store_true",
                     help="do not merge the first recovery DTBO overlay")
+    ap.add_argument("--psci-method", default="smc",
+                    help="PSCI conduit to write into /psci if missing (default: %(default)s)")
     ap.add_argument("--memory-dtb", type=Path,
                     default=Path(__file__).resolve().parents[2] /
                             "external/Mu-Silicium/Resources/DTBs/a52sxq.dtb",
@@ -177,6 +206,7 @@ def main():
     if not args.no_merge_dtbo:
         dtb = merge_dtbo(dtb, dtbo)
     dtb = set_memory_node(dtb, args.memory_dtb)
+    dtb = set_psci_node(dtb, args.psci_method)
     dtb = prepare_dtb(dtb, cmdline)
     if not kernel or not ramdisk:
         sys.exit("recovery image has no kernel/ramdisk")
