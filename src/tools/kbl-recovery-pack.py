@@ -43,6 +43,38 @@ def pad(value, align=ALIGN):
     return (value + align - 1) // align * align
 
 
+def prepare_dtb(dtb, cmdline):
+    """Create /chosen placeholders (bootargs, initrd range) with fdtput.
+
+    The runtime handoff only overwrites these in place, so they must exist
+    with at least the final size.
+    """
+    import shutil
+    import subprocess
+    import tempfile
+
+    if not dtb or not shutil.which("fdtput"):
+        print("warning: fdtput not found - bootargs/initrd cannot be set at boot",
+              file=sys.stderr)
+        return dtb
+
+    with tempfile.NamedTemporaryFile(suffix=".dtb", delete=False) as tmp:
+        tmp.write(dtb)
+        path = tmp.name
+    try:
+        subprocess.run(["fdtput", "-c", path, "/chosen"], check=False,
+                       capture_output=True)
+        subprocess.run(["fdtput", "-t", "x", path, "/chosen",
+                        "linux,initrd-start", "0", "0"], check=True)
+        subprocess.run(["fdtput", "-t", "x", path, "/chosen",
+                        "linux,initrd-end", "0", "0"], check=True)
+        subprocess.run(["fdtput", "-t", "s", path, "/chosen", "bootargs",
+                        "x" * 1024], check=True)
+        return Path(path).read_bytes()
+    finally:
+        Path(path).unlink(missing_ok=True)
+
+
 def parse_boot_v2(data):
     """Return (kernel, ramdisk, dtb, cmdline) from a v0-v2 boot image."""
     if data[:8] != b"ANDROID!":
@@ -75,6 +107,7 @@ def main():
 
     data = args.recovery.read_bytes()
     kernel, ramdisk, dtb, cmdline = parse_boot_v2(data)
+    dtb = prepare_dtb(dtb, cmdline)
     if not kernel or not ramdisk:
         sys.exit("recovery image has no kernel/ramdisk")
 

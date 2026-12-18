@@ -1,5 +1,5 @@
 diff --git a/src/boot/linux_boot.c b/src/boot/linux_boot.c
-index b0d8801..1b5124a 100644
+index b0d8801..3741ba1 100644
 --- a/src/boot/linux_boot.c
 +++ b/src/boot/linux_boot.c
 @@ -1,5 +1,6 @@
@@ -9,7 +9,7 @@ index b0d8801..1b5124a 100644
  
  static int linux_is_pe_image(const UINT8 *data, UINTN size) {
      if (!data || size < 0x40 || data[0] != 'M' || data[1] != 'Z') return 0;
-@@ -202,10 +203,263 @@ static void windows_try_bootnext(boot_entry_t *entry) {
+@@ -202,10 +203,437 @@ static void windows_try_bootnext(boot_entry_t *entry) {
      RT->ResetSystem(EfiResetCold, EFI_SUCCESS, 0, NULL);
  }
  
@@ -54,6 +54,12 @@ index b0d8801..1b5124a 100644
 +
 +static UINT64 kbl_le64(const UINT8 *p) {
 +    return (UINT64)kbl_le32(p) | ((UINT64)kbl_le32(p + 4) << 32);
++}
++
++static void memcpy_our(void *dst, const void *src, UINTN n) {
++    UINT8 *d = dst;
++    const UINT8 *s = src;
++    for (UINTN i = 0; i < n; i++) d[i] = s[i];
 +}
 +
 +static int kbl_bytes_are(const UINT8 *data, const char *want, UINTN n) {
@@ -195,6 +201,154 @@ index b0d8801..1b5124a 100644
 +    return status;
 +}
 +
++#define KBL_2MB  0x200000ULL
++#define KBL_1GB  0x40000000ULL
++#define KBL_PAGES(x) (((x) + 0xFFFULL) / 0x1000ULL)
++
++typedef struct {
++    UINT64 kernel_base, kernel_entry, kernel_pages;
++    UINT64 initrd_base, initrd_pages;
++    UINT64 dtb_base, dtb_pages;
++} KBL_LAYOUT;
++
++/* Place kernel (2 MiB aligned), initrd and DTB in the same 1 GiB window.
++ * AllocateAddress only succeeds on free memory, so scanning is safe. */
++static EFI_STATUS kbl_layout(KBL_LAYOUT *l, UINT64 text_offset, UINT64 footprint,
++                             UINTN initrd_size, UINTN dtb_size) {
++    UINTN kpages = (UINTN)KBL_PAGES(text_offset + footprint);
++    UINTN ipages = (UINTN)KBL_PAGES(initrd_size ? initrd_size : 1);
++    UINTN dpages = (UINTN)KBL_PAGES(dtb_size);
++
++    for (UINT64 start = 0x90000000ULL; start < 0x100000000ULL; start += 0x2000000ULL) {
++        EFI_PHYSICAL_ADDRESS ka = start;
++        if (EFI_ERROR (BS->AllocatePages (AllocateAddress, EfiLoaderCode, kpages, &ka)))
++            continue;
++
++        EFI_PHYSICAL_ADDRESS ia = ka + (UINT64)kpages * 0x1000;
++        if (EFI_ERROR (BS->AllocatePages (AllocateAddress, EfiLoaderData, ipages, &ia))) {
++            BS->FreePages (ka, kpages);
++            continue;
++        }
++
++        EFI_PHYSICAL_ADDRESS da = ia + (UINT64)ipages * 0x1000;
++        if (EFI_ERROR (BS->AllocatePages (AllocateAddress, EfiLoaderData, dpages, &da))) {
++            BS->FreePages (ia, ipages);
++            BS->FreePages (ka, kpages);
++            continue;
++        }
++
++        UINT64 end = (UINT64)da + (UINT64)dpages * 0x1000;
++        if ((ka & ~(KBL_1GB - 1)) != ((end - 1) & ~(KBL_1GB - 1))) {
++            BS->FreePages (da, dpages);
++            BS->FreePages (ia, ipages);
++            BS->FreePages (ka, kpages);
++            continue;
++        }
++
++        l->kernel_base  = ka;
++        l->kernel_entry = ka + text_offset;
++        l->kernel_pages = kpages;
++        l->initrd_base  = ia;
++        l->initrd_pages = ipages;
++        l->dtb_base     = da;
++        l->dtb_pages    = dpages;
++        return EFI_SUCCESS;
++    }
++
++    return EFI_OUT_OF_RESOURCES;
++}
++
++/* Overwrite an existing /chosen property in place (the packer created it
++ * with placeholder space). Returns 0 if missing or too small. */
++static int kbl_fdt_set(UINT8 *d, const char *prop, const void *val, UINT32 len) {
++    UINT32 total = ((UINT32)d[4] << 24) | ((UINT32)d[5] << 16) | ((UINT32)d[6] << 8) | d[7];
++    UINT32 so = ((UINT32)d[8] << 24) | ((UINT32)d[9] << 16) | ((UINT32)d[10] << 8) | d[11];
++    UINT32 ss = ((UINT32)d[12] << 24) | ((UINT32)d[13] << 16) | ((UINT32)d[14] << 8) | d[15];
++    UINT32 szs = ((UINT32)d[32] << 24) | ((UINT32)d[33] << 16) | ((UINT32)d[34] << 8) | d[35];
++
++    if (so + szs > total) return 0;
++
++    UINT8 *p = d + so;
++    UINT8 *endp = p + szs;
++    int depth = 0, in_chosen = 0;
++
++    while (p + 4 <= endp) {
++        UINT32 tok = ((UINT32)p[0] << 24) | ((UINT32)p[1] << 16) | ((UINT32)p[2] << 8) | p[3];
++        p += 4;
++        if (tok == 1) {
++            const char *name = (const char *)p;
++            UINTN n = 0;
++            while (p + n < endp && name[n]) n++;
++            p += (n + 1 + 3) & ~(UINTN)3;
++            depth++;
++            in_chosen = (depth == 2 && name[0] == 'c' && name[1] == 'h' &&
++                         name[2] == 'o' && name[3] == 's' && name[4] == 'e' &&
++                         name[5] == 'n' && name[6] == 0);
++        } else if (tok == 2) {
++            depth--;
++            if (depth < 2) in_chosen = 0;
++        } else if (tok == 3) {
++            UINT32 plen = ((UINT32)p[0] << 24) | ((UINT32)p[1] << 16) | ((UINT32)p[2] << 8) | p[3];
++            UINT32 nameoff = ((UINT32)p[4] << 24) | ((UINT32)p[5] << 16) | ((UINT32)p[6] << 8) | p[7];
++            p += 8;
++            const char *pname = (const char *)(d + ss + nameoff);
++            if (in_chosen) {
++                UINTN i = 0;
++                while (prop[i] && pname[i] == prop[i]) i++;
++                if (prop[i] == 0 && pname[i] == 0) {
++                    if (plen < len) return 0;
++                    memcpy_our (p, val, len);
++                    for (UINT32 k = len; k < plen; k++) p[k] = 0;
++                    return 1;
++                }
++            }
++            p += (plen + 3) & ~(UINT32)3;
++        } else if (tok == 4) {
++            continue;
++        } else {
++            break;
++        }
++    }
++
++    return 0;
++}
++
++static void kbl_clean_range (UINTN start, UINTN size) {
++    UINT64 ctr;
++    if (!size) return;
++    __asm__ volatile ("mrs %0, ctr_el0" : "=r" (ctr));
++    UINTN line = 4U << ((ctr >> 16) & 0xF);
++    UINTN addr = start & ~(line - 1);
++    UINTN end = start + size;
++    for (; addr < end; addr += line)
++        __asm__ volatile ("dc civac, %0" : : "r" (addr) : "memory");
++    __asm__ volatile ("dsb sy" : : : "memory");
++}
++
++__attribute__((naked, noreturn))
++static void kbl_jump (UINTN entry, UINTN dtb) {
++    __asm__ volatile (
++        "msr daifset, #0xf\n"
++        "mov x4, x0\n"
++        "mov x5, x1\n"
++        "mrs x9, sctlr_el1\n"
++        "bic x9, x9, #1\n"
++        "bic x9, x9, #4\n"
++        "bic x9, x9, #(1 << 12)\n"
++        "msr sctlr_el1, x9\n"
++        "isb\n"
++        "tlbi vmalle1\n"
++        "dsb sy\n"
++        "ic iallu\n"
++        "dsb sy\n"
++        "isb\n"
++        "mov x0, x5\n"
++        "mov x1, xzr\n"
++        "mov x2, xzr\n"
++        "mov x3, xzr\n"
++        "br x4\n");
++}
++
 +static EFI_STATUS kbl_boot_recovery(boot_entry_t *entry, EFI_SYSTEM_TABLE *st) {
 +    EFI_STATUS status;
 +    KBL_RESOURCE *res = NULL;
@@ -210,56 +364,76 @@ index b0d8801..1b5124a 100644
 +    UINT8 *base   = (UINT8 *)res;
 +    UINT8 *kernel = base + res->kernel_off;
 +    UINT8 *initrd = base + res->initrd_off;
-+    UINT8 *rdtb   = base + res->dtb_off;
++    UINT8 *dtb    = base + res->dtb_off;
 +    CHAR8 *cmd    = (CHAR8 *)(base + res->cmdline_off);
 +
-+    efi_log(L"kbl-recovery: booting bundled recovery");
-+    { CHAR16 m[96]; SPrint(m, sizeof(m),
-+        L"kbl-recovery: kernel=%d initrd=%d dtb=%d",
-+        (int)res->kernel_size, (int)res->initrd_size, (int)res->dtb_size);
-+      efi_log(m); }
++    if (!kbl_bytes_are(kernel + 0x38, "ARM\x64", 4)) {
++        efi_print(L"Recovery: not an arm64 kernel\r\n");
++        return EFI_UNSUPPORTED;
++    }
 +
-+    EFI_GUID dt_guid = EFI_DTB_TABLE_GUID;
-+    status = BS->InstallConfigurationTable(&dt_guid, rdtb);
-+    if (EFI_ERROR(status))
-+        efi_log(L"kbl-recovery: InstallConfigurationTable failed");
++    UINT64 text_offset = kbl_le64(kernel + 8);
++    UINT64 image_size  = kbl_le64(kernel + 16);
++    UINT64 footprint   = image_size > res->kernel_size ? image_size : res->kernel_size;
 +
-+    EFI_HANDLE h = NULL;
-+    status = BS->LoadImage(FALSE, IH, NULL, kernel, res->kernel_size, &h);
++    KBL_LAYOUT l;
++    status = kbl_layout(&l, text_offset, footprint, res->initrd_size, res->dtb_size);
 +    if (EFI_ERROR(status)) {
-+        CHAR16 m[96]; SPrint(m, sizeof(m),
-+            L"kbl-recovery: LoadImage 0x%lx", (long)status); efi_log(m);
-+        efi_print(L"Recovery LoadImage failed\r\n");
++        efi_log(L"kbl-recovery: memory placement failed");
++        efi_print(L"Recovery: out of memory\r\n");
 +        return status;
 +    }
 +
-+    EFI_LOADED_IMAGE *li = NULL;
-+    status = BS->HandleProtocol(h, &gEfiLoadedImageProtocolGuid, (void **)&li);
-+    if (!EFI_ERROR(status) && cmd && res->cmdline_size) {
-+        UINTN n = res->cmdline_size;
-+        CHAR16 *opts = efi_allocate_pool((n + 1) * sizeof(CHAR16));
-+        if (opts) {
-+            for (UINTN i = 0; i < n; i++) opts[i] = (CHAR16)cmd[i];
-+            opts[n] = 0;
-+            li->LoadOptions = opts;
-+            li->LoadOptionsSize = (UINT32)((n + 1) * sizeof(CHAR16));
++    memcpy_our ((void *)(UINTN)l.kernel_entry, kernel, res->kernel_size);
++    memcpy_our ((void *)(UINTN)l.initrd_base, initrd, res->initrd_size);
++    memcpy_our ((void *)(UINTN)l.dtb_base, dtb, res->dtb_size);
++
++    UINT8 *rdtb = (UINT8 *)(UINTN)l.dtb_base;
++    UINT64 ivals[2] = { l.initrd_base, l.initrd_base + res->initrd_size };
++    UINT64 be;
++    be = __builtin_bswap64 (ivals[0]);
++    if (!kbl_fdt_set (rdtb, "linux,initrd-start", &be, 8) ||
++        (be = __builtin_bswap64 (ivals[1]), !kbl_fdt_set (rdtb, "linux,initrd-end", &be, 8)) ||
++        !kbl_fdt_set (rdtb, "bootargs", cmd, (UINT32)res->cmdline_size)) {
++        efi_log(L"kbl-recovery: DTB is missing prepared /chosen properties");
++        efi_print(L"Recovery: bad device tree\r\n");
++        return EFI_VOLUME_CORRUPTED;
++    }
++
++    kbl_clean_range ((UINTN)l.kernel_entry, (UINTN)res->kernel_size);
++    kbl_clean_range ((UINTN)l.initrd_base, (UINTN)res->initrd_size);
++    kbl_clean_range ((UINTN)l.dtb_base, (UINTN)res->dtb_size);
++
++    { CHAR16 m[112]; SPrint(m, sizeof(m),
++        L"kbl-recovery: entry %lx dtb %lx initrd %lx+%x",
++        l.kernel_entry, l.dtb_base, l.initrd_base, (int)res->initrd_size); efi_log(m); }
++
++    EFI_MEMORY_DESCRIPTOR *map = NULL;
++    UINTN map_size = 0, desc_size = 0;
++    UINT32 desc_ver = 0;
++    UINTN  map_key = 0;
++
++    for (int attempt = 0; attempt < 4; attempt++) {
++        map_size = 0;
++        status = BS->GetMemoryMap (&map_size, map, &map_key, &desc_size, &desc_ver);
++        if (status == EFI_BUFFER_TOO_SMALL) {
++            if (map) efi_free_pool (map);
++            map_size += 4 * desc_size;
++            map = efi_allocate_pool (map_size);
++            if (!map) return EFI_OUT_OF_RESOURCES;
++            status = BS->GetMemoryMap (&map_size, map, &map_key, &desc_size, &desc_ver);
 +        }
++        if (EFI_ERROR (status)) break;
++        status = BS->ExitBootServices (IH, map_key);
++        if (!EFI_ERROR (status)) break;
 +    }
 +
-+    EFI_HANDLE initrd_handle = initrd_register(initrd, res->initrd_size);
-+    if (!initrd_handle) {
-+        efi_log(L"kbl-recovery: initrd registration failed");
-+        BS->UnloadImage(h);
-+        return EFI_OUT_OF_RESOURCES;
++    if (EFI_ERROR (status)) {
++        efi_print(L"Recovery: ExitBootServices failed\r\n");
++        return status;
 +    }
 +
-+    efi_log(L"kbl-recovery: StartImage");
-+    efi_log_close();
-+    status = BS->StartImage(h, NULL, NULL);
-+
-+    initrd_unregister(initrd_handle);
-+    BS->UnloadImage(h);
-+    return status;
++    kbl_jump ((UINTN)l.kernel_entry, (UINTN)l.dtb_base);
 +}
 +
  EFI_STATUS visor_boot(boot_entry_t *entry, EFI_SYSTEM_TABLE *st) {
