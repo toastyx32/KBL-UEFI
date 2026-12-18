@@ -73,6 +73,32 @@ def merge_dtbo(dtb, dtbo):
         return dtb
 
 
+def set_memory_node(dtb, memory_dtb):
+    """Copy /memory from the stock device DTB (the recovery DTB leaves it empty)."""
+    import shutil
+    import subprocess
+    import tempfile
+
+    if not memory_dtb or not memory_dtb.exists() or not shutil.which("fdtget"):
+        print("warning: no memory DTB - /memory stays as-is", file=sys.stderr)
+        return dtb
+    read = subprocess.run(["fdtget", "-t", "x", str(memory_dtb), "/memory", "reg"],
+                          capture_output=True, text=True)
+    if read.returncode != 0:
+        print("warning: cannot read /memory from the stock DTB", file=sys.stderr)
+        return dtb
+    cells = read.stdout.split()
+    with tempfile.NamedTemporaryFile(suffix=".dtb", delete=False) as tmp:
+        tmp.write(dtb)
+        path = tmp.name
+    try:
+        subprocess.run(["fdtput", "-t", "x", path, "/memory", "reg", *cells],
+                       check=True)
+        return Path(path).read_bytes()
+    finally:
+        Path(path).unlink(missing_ok=True)
+
+
 def prepare_dtb(dtb, cmdline):
     """Create /chosen placeholders (bootargs, initrd range) with fdtput.
 
@@ -138,6 +164,10 @@ def main():
                     help="appended to the recovery cmdline (default: %(default)s)")
     ap.add_argument("--no-merge-dtbo", action="store_true",
                     help="do not merge the first recovery DTBO overlay")
+    ap.add_argument("--memory-dtb", type=Path,
+                    default=Path(__file__).resolve().parents[2] /
+                            "external/Mu-Silicium/Resources/DTBs/a52sxq.dtb",
+                    help="DTB whose /memory node is copied (the device's real DRAM map)")
     args = ap.parse_args()
 
     data = args.recovery.read_bytes()
@@ -146,6 +176,7 @@ def main():
         cmdline = (cmdline + " " + args.extra_cmdline).strip()
     if not args.no_merge_dtbo:
         dtb = merge_dtbo(dtb, dtbo)
+    dtb = set_memory_node(dtb, args.memory_dtb)
     dtb = prepare_dtb(dtb, cmdline)
     if not kernel or not ramdisk:
         sys.exit("recovery image has no kernel/ramdisk")

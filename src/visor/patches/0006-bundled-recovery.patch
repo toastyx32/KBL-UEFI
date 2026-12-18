@@ -1,5 +1,5 @@
 diff --git a/src/boot/linux_boot.c b/src/boot/linux_boot.c
-index b0d8801..e520ce3 100644
+index b0d8801..4c72c9c 100644
 --- a/src/boot/linux_boot.c
 +++ b/src/boot/linux_boot.c
 @@ -1,5 +1,6 @@
@@ -9,7 +9,7 @@ index b0d8801..e520ce3 100644
  
  static int linux_is_pe_image(const UINT8 *data, UINTN size) {
      if (!data || size < 0x40 || data[0] != 'M' || data[1] != 'Z') return 0;
-@@ -202,10 +203,733 @@ static void windows_try_bootnext(boot_entry_t *entry) {
+@@ -202,10 +203,674 @@ static void windows_try_bootnext(boot_entry_t *entry) {
      RT->ResetSystem(EfiResetCold, EFI_SUCCESS, 0, NULL);
  }
  
@@ -489,62 +489,19 @@ index b0d8801..e520ce3 100644
 +}
 +
 +
-+/* The recovery DTB leaves /memory empty (ABL fills it at boot). Derive the
-+ * real DRAM span from the UEFI memory map and give it to the kernel. */
-+static int kbl_memory_range (UINT64 *base, UINT64 *size) {
-+    EFI_MEMORY_DESCRIPTOR *map = NULL;
-+    UINTN map_size = 0, desc_size = 0, map_key = 0;
-+    UINT32 desc_ver = 0;
 +
-+    if (BS->GetMemoryMap (&map_size, map, &map_key, &desc_size, &desc_ver)
-+        != EFI_BUFFER_TOO_SMALL || desc_size == 0)
-+        return 0;
-+    map_size += 4 * desc_size;
-+    map = efi_allocate_pool (map_size);
-+    if (!map) return 0;
-+    if (EFI_ERROR (BS->GetMemoryMap (&map_size, map, &map_key, &desc_size, &desc_ver))) {
-+        efi_free_pool (map);
-+        return 0;
-+    }
-+
-+    UINT64 lo = ~(UINT64)0, hi = 0;
-+    for (UINTN i = 0; i < map_size / desc_size; i++) {
-+        EFI_MEMORY_DESCRIPTOR *d = (void *)((UINT8 *)map + i * desc_size);
-+        if (d->NumberOfPages == 0 ||
-+            d->Type == EfiMemoryMappedIO || d->Type == EfiMemoryMappedIOPortSpace ||
-+            d->PhysicalStart >= 0x10000000000ULL)
-+            continue;
-+        if (d->PhysicalStart < lo) lo = d->PhysicalStart;
-+        UINT64 end = d->PhysicalStart + d->NumberOfPages * EFI_PAGE_SIZE;
-+        if (end > hi) hi = end;
-+    }
-+    efi_free_pool (map);
-+    if (hi <= lo) return 0;
-+    *base = lo;
-+    *size = hi - lo;
-+    return 1;
-+}
-+
-+
-+/* Leave the GIC and architected timers quiet for the kernel: EL1-visible
-+ * state only (QHEE owns the EL2 side). The kernel reinitialises both, but a
-+ * distributor left enabled/half-configured by UEFI can wedge early init. */
++/* Leave the GIC quiet for the kernel: EL1-visible distributor only
++ * (QHEE owns the EL2 side; ICC_* system registers are UNDEFINED at EL1
++ * unless ICC_SRE_EL1.SRE is enabled, and the timer registers may be
++ * trapped, so they are left to the kernel). */
 +static void kbl_quiesce_interrupts (void) {
 +    __asm__ volatile ("msr daifset, #0xf" ::: "memory");
-+    /* The ICC_* system registers are UNDEFINED at EL1 unless
-+     * ICC_SRE_EL1.SRE is already enabled, so they are deliberately not
-+     * touched here. */
 +    efi_log(L"kbl-recovery: 7a gicd"); BS->Stall (300000);
-+    /* GICD_CTLR (SM7325 distributor base from KodiakPkg). */
 +    *(volatile UINT32 *)(UINTN)0x17A00000 = 0;
-+    /* Timer writes are left to the kernel: CNTP_CTL_EL0 etc. are UNDEFINED
-+     * at EL1 when EL2 has not enabled the corresponding CNTHCTL_EL2 bits,
-+     * and DAIF is already masked so no timer interrupt can fire. */
 +    efi_log(L"kbl-recovery: 7c quiesced"); BS->Stall (300000);
 +}
 +
-+/* Log the PSCI conduit the DTB describes (hvc vs smc) - a mismatch here
-+ * breaks CPU bring-up later, and it is useful to know what we passed. */
++/* Log the PSCI conduit the DTB describes (hvc vs smc). */
 +static void kbl_log_psci (UINT8 *d) {
 +    UINT32 total = ((UINT32)d[4] << 24) | ((UINT32)d[5] << 16) | ((UINT32)d[6] << 8) | d[7];
 +    UINT32 so = ((UINT32)d[8] << 24) | ((UINT32)d[9] << 16) | ((UINT32)d[10] << 8) | d[11];
@@ -677,22 +634,6 @@ index b0d8801..e520ce3 100644
 +    efi_log(L"kbl-recovery: 5c bootargs"); BS->Stall (300000);
 +    int set3 = kbl_fdt_set_in (rdtb, "chosen", "bootargs", cmd, (UINT32)res->cmdline_size);
 +    efi_log(L"kbl-recovery: 5d dtb patched"); BS->Stall (300000);
-+    {
-+        UINT64 mbase = 0, msize = 0;
-+        if (kbl_memory_range (&mbase, &msize)) {
-+            UINT32 cells[4] = {
-+                (UINT32)(mbase >> 32), (UINT32)mbase,
-+                (UINT32)(msize >> 32), (UINT32)msize
-+            };
-+            for (int i = 0; i < 4; i++) cells[i] = __builtin_bswap32 (cells[i]);
-+            if (!kbl_fdt_set_in (rdtb, "memory", "reg", cells, sizeof(cells)))
-+                efi_log(L"kbl-recovery: could not set /memory");
-+            CHAR16 m[96]; SPrint(m, sizeof(m), L"kbl-recovery: memory %lx+%lx",
-+                                 mbase, msize); efi_log(m); BS->Stall (300000);
-+        } else {
-+            efi_log(L"kbl-recovery: memory range unknown");
-+        }
-+    }
 +    if (!set1 || !set2 || !set3) {
 +        efi_log(L"kbl-recovery: DTB is missing prepared /chosen properties");
 +        efi_print(L"Recovery: bad device tree\r\n");
