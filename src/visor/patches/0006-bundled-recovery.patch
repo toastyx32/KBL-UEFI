@@ -1,5 +1,5 @@
 diff --git a/src/boot/linux_boot.c b/src/boot/linux_boot.c
-index b0d8801..9b8c439 100644
+index b0d8801..f8a439f 100644
 --- a/src/boot/linux_boot.c
 +++ b/src/boot/linux_boot.c
 @@ -1,5 +1,6 @@
@@ -9,7 +9,7 @@ index b0d8801..9b8c439 100644
  
  static int linux_is_pe_image(const UINT8 *data, UINTN size) {
      if (!data || size < 0x40 || data[0] != 'M' || data[1] != 'Z') return 0;
-@@ -202,10 +203,560 @@ static void windows_try_bootnext(boot_entry_t *entry) {
+@@ -202,10 +203,570 @@ static void windows_try_bootnext(boot_entry_t *entry) {
      RT->ResetSystem(EfiResetCold, EFI_SUCCESS, 0, NULL);
  }
  
@@ -467,6 +467,7 @@ index b0d8801..9b8c439 100644
 +    KBL_RESOURCE *res = NULL;
 +    (void)entry; (void)st;
 +
++    efi_log(L"kbl-recovery: 1/9 reading the boot partition resources");
 +    status = kbl_load_resources(&res);
 +    if (EFI_ERROR(status)) {
 +        efi_log(L"kbl-recovery: no KBL resources in the boot partition");
@@ -485,10 +486,13 @@ index b0d8801..9b8c439 100644
 +        return EFI_UNSUPPORTED;
 +    }
 +
++    efi_log(L"kbl-recovery: 2/9 resources parsed");
++
 +    UINT64 text_offset = kbl_le64(kernel + 8);
 +    UINT64 image_size  = kbl_le64(kernel + 16);
 +    UINT64 footprint   = image_size > res->kernel_size ? image_size : res->kernel_size;
 +
++    efi_log(L"kbl-recovery: 3/9 placing kernel/initrd/dtb");
 +    KBL_LAYOUT l;
 +    status = kbl_layout(&l, text_offset, footprint, res->initrd_size, res->dtb_size);
 +    if (EFI_ERROR(status)) {
@@ -497,10 +501,12 @@ index b0d8801..9b8c439 100644
 +        return status;
 +    }
 +
++    efi_log(L"kbl-recovery: 4/9 copying kernel/initrd/dtb");
 +    memcpy_our ((void *)(UINTN)l.kernel_entry, kernel, res->kernel_size);
 +    memcpy_our ((void *)(UINTN)l.initrd_base, initrd, res->initrd_size);
 +    memcpy_our ((void *)(UINTN)l.dtb_base, dtb, res->dtb_size);
 +
++    efi_log(L"kbl-recovery: 5/9 patching the device tree");
 +    UINT8 *rdtb = (UINT8 *)(UINTN)l.dtb_base;
 +    UINT64 ivals[2] = { l.initrd_base, l.initrd_base + res->initrd_size };
 +    UINT64 be;
@@ -513,6 +519,7 @@ index b0d8801..9b8c439 100644
 +        return EFI_VOLUME_CORRUPTED;
 +    }
 +
++    efi_log(L"kbl-recovery: 6/9 protecting + flushing caches");
 +    kbl_protect_kernel ((UINTN)l.kernel_entry, (UINTN)KBL_PAGES(footprint) * 0x1000);
 +    kbl_flush_all_caches ();
 +    kbl_clean_range ((UINTN)l.kernel_entry, (UINTN)res->kernel_size);
@@ -526,11 +533,13 @@ index b0d8801..9b8c439 100644
 +      CHAR16 m[64]; SPrint(m, sizeof(m), L"kbl-recovery: CurrentEL=%d", (int)((el >> 2) & 3));
 +      efi_log(m); }
 +
++    efi_log(L"kbl-recovery: 7/9 disarming the watchdog");
 +    /* The firmware watchdog is still armed; the target kernel would have to
 +     * take it over before it fires. ABL disarms it before jumping, so do the
 +     * same (otherwise a slow kernel init looks like a reboot loop). */
 +    BS->SetWatchdogTimer (0, 0, 0, NULL);
 +
++    efi_log(L"kbl-recovery: 8/9 getting the memory map");
 +    EFI_MEMORY_DESCRIPTOR *map = NULL;
 +    UINTN map_size = 0, desc_size = 0;
 +    UINT32 desc_ver = 0;
@@ -556,6 +565,7 @@ index b0d8801..9b8c439 100644
 +        return status;
 +    }
 +
++    /* 9/9: no services from here on - see the framebuffer vector for faults. */
 +    kbl_jump ((UINTN)l.kernel_entry, (UINTN)l.dtb_base);
 +}
 +
