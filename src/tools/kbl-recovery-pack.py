@@ -43,6 +43,36 @@ def pad(value, align=ALIGN):
     return (value + align - 1) // align * align
 
 
+def merge_dtbo(dtb, dtbo):
+    """Merge the first DTBO entry (the panel overlay ABL would pick) into dtb."""
+    import shutil
+    import subprocess
+    import tempfile
+
+    if not dtbo or not shutil.which("fdtoverlay"):
+        return dtb
+    try:
+        magic, total, hdr, esz, count, eoff, page, ver = struct.unpack_from(">IIIIIIII", dtbo, 0)
+        if magic != 0xD7B7AB1E or count == 0:
+            return dtb
+        size, off, _id, _rev = struct.unpack_from(">IIII", dtbo, eoff)
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / "base.dtb"
+            over = Path(tmp) / "over.dtbo"
+            out = Path(tmp) / "merged.dtb"
+            base.write_bytes(dtb)
+            over.write_bytes(dtbo[off:off + size])
+            if subprocess.run(["fdtoverlay", "-i", str(base), "-o", str(out),
+                               str(over)], capture_output=True).returncode != 0:
+                print("warning: fdtoverlay failed - using the unmerged DTB",
+                      file=sys.stderr)
+                return dtb
+            return out.read_bytes()
+    except (struct.error, OSError) as exc:
+        print(f"warning: dtbo merge skipped ({exc})", file=sys.stderr)
+        return dtb
+
+
 def prepare_dtb(dtb, cmdline):
     """Create /chosen placeholders (bootargs, initrd range) with fdtput.
 
@@ -93,9 +123,10 @@ def parse_boot_v2(data):
     ramdisk = data[off:off + ramdisk_size]
     off += pad(ramdisk_size)
     off += pad(second_size)
+    dtbo = data[off:off + dtbo_size]
     off += pad(dtbo_size)
     dtb = data[off:off + dtb_size]
-    return kernel, ramdisk, dtb, cmdline
+    return kernel, ramdisk, dtb, cmdline, dtbo
 
 
 def main():
@@ -103,10 +134,18 @@ def main():
     ap.add_argument("recovery", type=Path, help="TWRP recovery.img (boot v2)")
     ap.add_argument("output", type=Path, help="resource blob to write")
     ap.add_argument("--manifest", type=Path, help="optional text manifest")
+    ap.add_argument("--extra-cmdline", default="console=tty0 ignore_loglevel",
+                    help="appended to the recovery cmdline (default: %(default)s)")
+    ap.add_argument("--no-merge-dtbo", action="store_true",
+                    help="do not merge the first recovery DTBO overlay")
     args = ap.parse_args()
 
     data = args.recovery.read_bytes()
-    kernel, ramdisk, dtb, cmdline = parse_boot_v2(data)
+    kernel, ramdisk, dtb, cmdline, dtbo = parse_boot_v2(data)
+    if args.extra_cmdline:
+        cmdline = (cmdline + " " + args.extra_cmdline).strip()
+    if not args.no_merge_dtbo:
+        dtb = merge_dtbo(dtb, dtbo)
     dtb = prepare_dtb(dtb, cmdline)
     if not kernel or not ramdisk:
         sys.exit("recovery image has no kernel/ramdisk")
