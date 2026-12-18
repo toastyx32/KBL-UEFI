@@ -36,5 +36,5 @@ Then build recovery as usual; the theme ends up in the recovery ramdisk under
   clash, replace them in `gui/theme/portrait_hdpi/images/`.
 - If the device uses a different resolution bucket, apply the same mapping to
   that `ui.xml`/`splash.xml`.
-- The KBL UEFI menu (green/rEFInd style) and the TWRP theme (dark gray) are
+- The KBL UEFI menu (green theme, Limine-based) and the TWRP theme (dark gray) are
   separate UIs and intentionally use different palettes.

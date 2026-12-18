@@ -5,8 +5,8 @@ without a separate metadata file.
 
 ## Physical layout
 
-`userdata` is one Linux filesystem, v1: **ext4**, label `KBLSTORE`, UUID stable.
-f2fs is optional (UEFI read-only via EfiFs).
+`userdata` is one Linux filesystem: **f2fs preferred**, label `KBLSTORE`, UUID stable.
+ext4 is supported as a fallback.
 
 ## Logical layout
 

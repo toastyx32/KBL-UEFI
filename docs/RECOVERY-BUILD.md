@@ -82,9 +82,8 @@ with the test key from the device tree).
 ## Emulator plan
 
 1. Extract the TWRP ramdisk from `recovery.img`.
-2. Boot it through KBL's handoff in QEMU with a kernel that runs on QEMU virt
-   (the Alpine kernel used by `tests/qemu/handoff.sh`); the device's prebuilt
-   Samsung kernel is not expected to boot on QEMU.
+2. Boot it in QEMU with a kernel that runs on QEMU virt (an Alpine arm64
+   kernel); the device's prebuilt Samsung kernel is not expected to boot on QEMU.
 3. Check the TWRP UI on the virtio-gpu framebuffer and the KBL redirection with
    a fake KBL Store.
 4. Only after that, flash and test on the A52s.

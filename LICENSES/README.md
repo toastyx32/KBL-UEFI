@@ -7,5 +7,5 @@ Full license texts for vendored components live here when the component is actua
 - `GPL-2.0` - Linux kernel and TWRP-derived pieces (separate binaries)
 - `Apache-2.0` - AOSP tools and TWRP base (add text when vendored)
 
-Submodules (`edk2/`, `edk2-msm/`, `recovery/twrp/`) carry their own license files and are not
-duplicated here.
+Submodules (`external/Mu-Silicium/`, `external/limine/`, `recovery/twrp/`) carry their own license
+files and are not duplicated here.

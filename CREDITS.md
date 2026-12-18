@@ -2,27 +2,31 @@
 
 KBL-UEFI would not exist without these projects. All mistakes are ours.
 
-- **TianoCore EDK2** - UEFI firmware framework. <https://github.com/tianocore/edk2>
-- **edk2-msm / Renegade Project** - EDK2 UEFI on Qualcomm, BootShim integration, multiboot
-  groundwork. <https://github.com/edk2-porting/edk2-msm>, <https://renegade-project.tech>
-- **Qualcomm ABL / LinuxLoader** - Android boot image handling, Linux handoff. CodeAurora
-  <https://gitlab.com/Codeaurora/abl_tianocore_edk2>
-- **EFIDroid** (m11kkaa) - UEFI second-stage bootloader on LK, multiboot. <https://github.com/efidroid>
-- **MultiROM** (Tasssadar) - second-stage multiboot and TWRP integration.
-  <https://github.com/Tasssadar/multirom>
-- **DualBootPatcher** (Chenxiaolong) - ramdisk patching multi-boot. <https://github.com/chenxiaolong/DualBootPatcher>
-- **lk2nd / msm8916-mainline** - LK as a secondary bootloader inside an Android boot image.
-  <https://github.com/msm8916-mainline/lk2nd>
-- **Android Boot Manager** - lk2nd-based multiboot. <https://android-boot-manager.github.io>
-- **TWRP / Team Win** - recovery base. <https://github.com/TeamWin/android_bootable_recovery>
-- **rEFInd** (Roderick W. Smith) - UI inspiration and the font strips used by the KBL boot menu.
-  <https://www.rodsbooks.com/refind/>
-- **Liberation Fonts** - Liberation Mono glyphs embedded in the KBL menu (SIL OFL 1.1).
-  <https://github.com/liberationfonts/liberation-fonts>
-- **EfiFs** (Pete Batard) - UEFI ext4/f2fs drivers from GRUB. <https://github.com/pbatard/EfiFs>
-- **GRUB** - the read-only f2fs driver wrapped by EfiFs. <https://www.gnu.org/software/grub/>
-- **f2fs-tools** - host tools used to create the f2fs test images.
+## Upstream bases
+
+- **Mu-Silicium** (Project Silicium) - UEFI platform for Qualcomm arm64 devices, including the
+  Galaxy A52s 5G (`a52sxq`, SM7325). KBL's firmware is built from it.
+  <https://github.com/Project-Silicium/Mu-Silicium>
+- **Limine** (Mintsuki and contributors) - bootloader UI (menu, terminal, fonts, input) and the
+  arm64 Linux handoff that KBL's boot manager is derived from.
+  <https://github.com/limine-bootloader/limine>
+
+## Platform and boot chain
+
+- **TianoCore EDK2** - UEFI firmware framework underneath Mu-Silicium.
+  <https://github.com/tianocore/edk2>
+- **Qualcomm ABL / LinuxLoader** - Android boot image handling and the arm64 handoff that any
+  `boot.img` payload must fit into. <https://gitlab.com/Codeaurora/abl_tianocore_edk2>
+
+## Recovery and Android integration
+
+- **TWRP / Team Win** - recovery base for KBL Recovery.
+  <https://github.com/TeamWin/android_bootable_recovery>
 - **AOSP** - boot image formats, liblp, libsparse, avbtool, mkbootimg.
-- **SimpleInit** (BigfootACA) - UEFI boot menu used by edk2-msm. <https://github.com/BigfootACA/simple-init>
-- **U-Boot** - ABL simulator / payload reference in the test plan.
-- The Android modding communities and everyone who documented the boot chain.
+  <https://source.android.com>
+
+## Notes
+
+- Component licenses are inventoried in [`docs/LICENSING.md`](docs/LICENSING.md).
+- Limine's bundled third-party components are listed in its own `3RDPARTY.md`;
+  Mu-Silicium's dependencies are listed in its tree.

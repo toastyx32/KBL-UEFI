@@ -1,25 +1,31 @@
 # KBL-UEFI
 
-**KernelBootloader-UEFI** is a UEFI third-stage bootloader for Android multi-boot. It lives in
-`boot.img` in place of the Android kernel, keeps every operating system and every per-OS data image
-on the existing `userdata` partition, and never repartitions the device.
+**KernelBootloader-UEFI** is a UEFI third-stage bootloader for Android multi-boot on Qualcomm
+arm64 devices. It lives in `boot.img` in place of the Android kernel, keeps every operating
+system and every per-OS data image on the existing `userdata` partition, and never repartitions
+the device.
 
-> Status: **M2 scaffold**. `KblApp` builds for AArch64/X64, boots in QEMU (AArch64 + AAVMF under
-> TCG, x86_64 + OVMF under KVM), parses boot/vendor_boot v3/v4, renders a rEFInd-flavoured menu
-> (VOL UP/DN + POWER, confirmation dialog), and performs a real arm64 Linux handoff at EL1.
-> Verified in QEMU with a probe kernel and with Alpine Linux reaching userspace init. Recovery
-> integration is not implemented yet. See [`docs/PLAN.md`](docs/PLAN.md) and
-> [`docs/HYPERVISOR-QHEE.md`](docs/HYPERVISOR-QHEE.md).
+It is built on two upstream projects:
+
+- **[Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium)** (Project Silicium) - the
+  UEFI platform. It already brings up UEFI on the Galaxy A52s 5G (`a52sxq`, SM7325).
+- **[Limine](https://github.com/limine-bootloader/limine)** (Mintsuki and contributors) - the
+  menu UI and the Linux boot handoff, modified for KBL's Android multiboot needs.
+
+> Status: **rebasing**. The first EDK2/edk2-msm implementation was removed after it hung on
+> real hardware; the UEFI side is being rebuilt on Mu-Silicium + Limine. The KBL Store design,
+> the Android `kbl-init` shim, the TWRP fork and the host tools are kept. Research notes:
+> [`docs/FINDINGS.md`](docs/FINDINGS.md), plan: [`docs/PLAN.md`](docs/PLAN.md).
 
 ## The idea
 
 ```
-ABL (UEFI) → boot.img → BootShim + KBL EDK2 firmware → KBL menu
-                                                        ├─ Android OS slot
-                                                        ├─ Stock Android
-                                                        ├─ KBL Recovery (TWRP fork)
-                                                        ├─ Normal TWRP (recovery partition)
-                                                        └─ UEFI Shell
+ABL (UEFI) → boot.img → BootShim + Mu-Silicium UEFI firmware → KBL menu
+                                                                 ├─ Android OS slot
+                                                                 ├─ Stock Android
+                                                                 ├─ KBL Recovery (TWRP fork)
+                                                                 ├─ Normal TWRP (recovery partition)
+                                                                 └─ UEFI Shell
 ```
 
 `userdata` becomes the KBL Store:
@@ -35,40 +41,72 @@ needs no sidecar metadata file to boot Android.
 
 ## First target
 
-Samsung Galaxy A52s 5G (`a52sxq`, Snapdragon 778G / SM7325), boot header **v3**. See
-[`docs/DEVICE-a52sxq.md`](docs/DEVICE-a52sxq.md) for the feasibility checklist. Gunyah-based
-platforms are out of scope by project rule.
+Samsung Galaxy A52s 5G (`a52sxq`, Snapdragon 778G / SM7325), boot header **v3**, QHEE
+hypervisor at EL2 so KBL runs at **EL1**. See [`docs/DEVICE-a52sxq.md`](docs/DEVICE-a52sxq.md)
+and [`docs/HYPERVISOR-QHEE.md`](docs/HYPERVISOR-QHEE.md). Gunyah-based platforms are out of
+scope by project rule.
 
 ## Repository layout
 
 | Path | What |
 |---|---|
-| `kbl/KblPkg/` | EDK2 package: KBL UEFI application and libraries |
+| `external/Mu-Silicium/` | UEFI platform base (submodule) |
+| `external/limine/` | UI + boot handoff base (submodule) |
+| `src/` | KBL's own UEFI code (rebuilt on the bases) |
 | `shim/` | `kbl-init`, the initramfs shim that maps OS images |
 | `recovery/` | TWRP fork additions (slot management, per-OS wipe, flash-to-slot) |
-| `tools/kblctl/` | Host CLI for slots and boot images |
-| `docs/` | Plan, architecture, store format, device and testing docs |
-| `tests/` | Unit, QEMU, Cuttlefish and device checklists |
+| `tools/kblctl/` | Host CLI for boot images, installers and the store |
+| `configs/` | Per-device configuration |
+| `docs/` | Plan, findings, architecture, device, store, recovery and testing docs |
+| `tests/` | Unit tests and device checklists |
+| `scripts/` | Host build helpers |
 
-## Build (planned)
+## Building
 
-EDK2 and edk2-msm are added as submodules at build time:
+Clone with the upstream bases:
 
 ```bash
-git submodule add https://github.com/tianocore/edk2 edk2
-git submodule add https://github.com/edk2-porting/edk2-msm edk2-msm
-
-source edk2/edksetup.sh
-export GCC_AARCH64_PREFIX=aarch64-linux-gnu-
-build -a AARCH64 -t GCC5 -b RELEASE -p kbl/KblPkg/KblPkg.dsc
+git clone --recursive https://github.com/toastyx32/KBL-UEFI
 ```
+
+Upstream builds live in their own trees:
+
+```bash
+# Mu-Silicium (see its Building.md)
+cd external/Mu-Silicium && ./build_uefi.py ...
+
+# Limine
+cd external/limine && ./bootstrap && ./configure --enable-uefi-aarch64 && make
+```
+
+The KBL build wrapper is being rebuilt together with `src/`; see [`docs/PLAN.md`](docs/PLAN.md).
+
+Host tools:
+
+```bash
+PYTHONPATH=tools/kblctl python -m kblctl.cli boot info boot.img
+PYTHONPATH=tools/kblctl python -m unittest discover -s tests/unit -v
+```
+
+## Documentation
+
+- [`docs/FINDINGS.md`](docs/FINDINGS.md) - everything learned about the device, boot chain and project
+- [`docs/PLAN.md`](docs/PLAN.md) - master plan and milestones
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) - component map and invariants
+- [`docs/DEVICE-a52sxq.md`](docs/DEVICE-a52sxq.md) - device facts and checklists
+- [`docs/HYPERVISOR-QHEE.md`](docs/HYPERVISOR-QHEE.md) - EL2/QHEE compliance rules
+- [`docs/KBL-STORE.md`](docs/KBL-STORE.md) - store format
+- [`docs/RECOVERY-BUILD.md`](docs/RECOVERY-BUILD.md) - TWRP fork build
+- [`docs/HARDWARE-TEST.md`](docs/HARDWARE-TEST.md) - flashing and device test procedure
+- [`docs/TESTING.md`](docs/TESTING.md) - test layers
+- [`docs/LICENSING.md`](docs/LICENSING.md) - license inventory
 
 ## Credits
 
-KBL-UEFI stands on EDK2, edk2-msm/Renegade, Qualcomm ABL, EFIDroid, MultiROM, DualBootPatcher, lk2nd,
-TWRP, EfiFs and AOSP. See [`CREDITS.md`](CREDITS.md) and [`docs/LICENSING.md`](docs/LICENSING.md).
+KBL-UEFI stands on Mu-Silicium, Limine, TianoCore EDK2, Qualcomm ABL, TWRP and AOSP. See
+[`CREDITS.md`](CREDITS.md) and [`docs/LICENSING.md`](docs/LICENSING.md).
 
 ## License
 
-GPL-3.0-or-later for KBL's own code (see `LICENSE`); components keep their own licenses. Kernel and
-TWRP-derived pieces remain GPL-2.0 where applicable. No warranty.
+GPL-3.0-or-later for KBL's own code (see `LICENSE`); components keep their own licenses.
+Kernel- and TWRP-derived pieces remain GPL-2.0 where applicable. No warranty.

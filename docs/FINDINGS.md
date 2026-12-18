@@ -283,7 +283,33 @@ Facts:
 
 ## 13. Upstream bases
 
-<!--- upstreams --->
+### Limine
+
+- Version surveyed: **12.12.0** (`external/limine`), license **BSD-2-Clause**, Copyright
+  Mintsuki and contributors.
+- UI lives in `common/menu.c`: menu tree rendering, timeout/default entry, config-entry editor,
+  key handling, and `boot()` which dispatches on `PROTOCOL:` to the protocol loaders.
+  Rendering is `common/lib/term.c` + `common/lib/gterm.c` (framebuffer terminal backed by
+  Flanterm); fonts and colours are config keys (`TERM_FONT*`, `TERM_PALETTE*`, `TERM_BACKGROUND`,
+  `WALLPAPER`, `INTERFACE_*`), not a theme file.
+- Input: `common/lib/getchar.c` (UEFI simple text input / ANSI sequences) and
+  `common/drivers/mouse.c`.
+- Linux handoff: `common/protos/linux_risc.c` carries the arm64 path (kernel verification,
+  2 MiB-aligned allocation, initrd placement rules, DTB injection of initrd/cmdline/memory,
+  EFI config tables, `clean_handoff_aarch64()`, `jump_to_kernel()`); the real entry is
+  `common/protos/linux_aarch64.asm_uefi_aarch64` (MMU off, caches cleaned, `x0 = DTB`,
+  `x1..x3 = 0`).
+- UEFI builds have no stage 1/2 split: all of `common/` plus PicoEFI, Flanterm and libfdt are
+  linked into one PIE `limine.elf` and copied to `BOOTAA64.EFI`.
+- Build: `./bootstrap` (fetches pinned deps), `./configure --enable-uefi-aarch64`, `make`.
+  Clang + `ld.lld` are the default toolchain.
+- Reusable for KBL: menu, terminal/gterm, input, mouse/GOP drivers, config parser, the protocol
+  modules, and the EL/cache helpers in `common/sys/cpu.h`. Not reusable: BIOS stage 1/2, VGA/VBE
+  paths and the BIOS install utility.
+
+### Mu-Silicium
+
+<!--- musilicium --->
 
 ## 14. Open questions
 

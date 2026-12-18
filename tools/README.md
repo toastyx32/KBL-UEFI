@@ -14,11 +14,11 @@ python -m kblctl.cli boot pack --vendor-boot --header-version 4 \
   --vendor-ramdisk V --dtb D --fragment platform=P --fragment-type 1 \
   -o out/vendor_boot.img
 
-# KBL boot image (needs the a52sxq EDK2 FD, not built yet)
-python -m kblctl.cli kbl pack-boot --shim BootShim.bin --fd KBL_EFI.fd \
+# KBL boot image (BootShim + UEFI firmware volume + resource ramdisk)
+python -m kblctl.cli kbl pack-boot --shim BootShim.bin --fd UEFI.fd \
   --resources resources.cpio.lz4 --max-size 100663296 -o out/boot.img
 
-# TWRP-flashable installer (embeds kbl/boot.img)
+# TWRP-flashable installer (embeds the boot image)
 python -m kblctl.cli kbl installer --boot-img out/boot.img --device a52sxq \
   --version 0.1.0 -o out/kbl-installer.zip
 
