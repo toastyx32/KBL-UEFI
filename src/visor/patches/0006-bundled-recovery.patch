@@ -1,5 +1,5 @@
 diff --git a/src/boot/linux_boot.c b/src/boot/linux_boot.c
-index b0d8801..bf28b19 100644
+index b0d8801..6586766 100644
 --- a/src/boot/linux_boot.c
 +++ b/src/boot/linux_boot.c
 @@ -1,5 +1,6 @@
@@ -9,7 +9,7 @@ index b0d8801..bf28b19 100644
  
  static int linux_is_pe_image(const UINT8 *data, UINTN size) {
      if (!data || size < 0x40 || data[0] != 'M' || data[1] != 'Z') return 0;
-@@ -202,10 +203,572 @@ static void windows_try_bootnext(boot_entry_t *entry) {
+@@ -202,10 +203,615 @@ static void windows_try_bootnext(boot_entry_t *entry) {
      RT->ResetSystem(EfiResetCold, EFI_SUCCESS, 0, NULL);
  }
  
@@ -263,6 +263,39 @@ index b0d8801..bf28b19 100644
 +} KBL_LAYOUT;
 +
 +
++
++/* Translate a stage-1 virtual address to its physical address (IPA) by
++ * walking TTBR0_EL1. Needed because the kernel is entered with the MMU off:
++ * from that point on addresses are IPAs, not the UEFI virtual addresses the
++ * buffers were allocated under. Returns 0 on failure. */
++static UINT64 kbl_va_to_pa (UINT64 va) {
++    UINT64 ttbr, tcr;
++    __asm__ volatile ("mrs %0, ttbr0_el1" : "=r" (ttbr));
++    __asm__ volatile ("mrs %0, tcr_el1" : "=r" (tcr));
++
++    UINT32 va_bits = 64 - (UINT32)(tcr & 0x3f);
++    UINT32 level = va_bits > 39 ? 0 : (va_bits > 30 ? 1 : 2);
++    UINT64 table = ttbr & 0x0000FFFFFFFFF000ULL;
++
++    for (; level <= 3; level++) {
++        UINT32 shift = 12 + 9 * (3 - level);
++        UINT64 idx = (va >> shift) & 0x1ff;
++        UINT64 desc = ((volatile UINT64 *)table)[idx];
++
++        if ((desc & 1) == 0) return 0;
++
++        if (level == 3 || (desc & 2) == 0) {
++            UINT64 out_mask = level == 3 ? 0x0000FFFFFFFFF000ULL
++                            : level == 2 ? 0x0000FFFFFFE00000ULL
++                                         : 0x0000FFFFC0000000ULL;
++            UINT64 off_mask = ((UINT64)1 << shift) - 1;
++            return (desc & out_mask) | (va & off_mask);
++        }
++        table = desc & 0x0000FFFFFFFFF000ULL;
++    }
++    return 0;
++}
++
 +/* Clean+invalidate every cacheable RAM range in the UEFI memory map, so the
 + * kernel starts with no dirty lines that could be evicted after it enables
 + * caching. Uses the firmware's own by-MVA implementation. */
@@ -318,7 +351,7 @@ index b0d8801..bf28b19 100644
 +    UINTN ipages = (UINTN)KBL_PAGES(initrd_size ? initrd_size : 1);
 +    UINTN dpages = (UINTN)KBL_PAGES(dtb_size);
 +
-+    for (UINT64 start = 0x90000000ULL; start < 0x100000000ULL; start += 0x2000000ULL) {
++    for (UINT64 start = 0xA0B00000ULL; start < 0x100000000ULL; start += 0x2000000ULL) {
 +        EFI_PHYSICAL_ADDRESS ka = start;
 +        if (EFI_ERROR (BS->AllocatePages (AllocateAddress, EfiLoaderCode, kpages, &ka)))
 +            continue;
@@ -431,6 +464,7 @@ index b0d8801..bf28b19 100644
 +        "mov x4, x0\n"
 +        "mov x5, x1\n"
 +        "mov x6, x2\n"
++        "mov x20, x2\n"
 +        "mrs x9, sctlr_el1\n"
 +        "bic x9, x9, #1\n"
 +        "bic x9, x9, #4\n"
@@ -438,8 +472,6 @@ index b0d8801..bf28b19 100644
 +
 +        "msr sctlr_el1, x9\n"
 +        "isb\n"
-+        "tlbi vmalle1\n"
-+        "dsb sy\n"
 +        "ic iallu\n"
 +        "dsb sy\n"
 +        "isb\n"
@@ -447,17 +479,9 @@ index b0d8801..bf28b19 100644
 +        "mov x1, xzr\n"
 +        "mov x2, xzr\n"
 +        "mov x3, xzr\n"
-+        /* post-ExitBootServices marker: a green block at the top-left of the
-+         * splash framebuffer. No boot services needed. */
-+        "movz x10, #0xE100, lsl #16\n"
-+        "movz w11, #0xFF\n"
-+        "lsl w11, w11, #8\n"
-+        "movz x15, #0x1\n"
-+        "lsl x15, x15, #16\n"
-+        "7: str w11, [x10], #4\n"
-+        "subs x15, x15, #1\n"
-+        "b.ne 7b\n"
-+        "br x4\n");
++
++        "mov x16, x4\n"
++        "br x16\n");
 +}
 +
 +static EFI_STATUS kbl_boot_recovery(boot_entry_t *entry, EFI_SYSTEM_TABLE *st) {
@@ -496,7 +520,10 @@ index b0d8801..bf28b19 100644
 +    else if (!EFI_ERROR (BS->LocateProtocol (&gop_guid, NULL, (void **)&gop)) &&
 +             gop && gop->Mode)
 +        fb = (UINTN)gop->Mode->FrameBufferBase;
-+    { CHAR16 m[80]; SPrint(m, sizeof(m), L"kbl-recovery: gop fb %lx", (UINT64)fb);
++    UINT64 pa_fb = fb ? kbl_va_to_pa ((UINT64)fb) : 0;
++    if (!pa_fb) pa_fb = fb;
++    { CHAR16 m[96]; SPrint(m, sizeof(m), L"kbl-recovery: gop fb %lx pa %lx",
++                           (UINT64)fb, pa_fb);
 +      efi_log(m); }
 +    BS->Stall (1000000);
 +
@@ -523,7 +550,23 @@ index b0d8801..bf28b19 100644
 +
 +    efi_log(L"kbl-recovery: 5/9 patching the device tree");
 +    UINT8 *rdtb = (UINT8 *)(UINTN)l.dtb_base;
-+    UINT64 ivals[2] = { l.initrd_base, l.initrd_base + res->initrd_size };
++    UINT64 pa_initrd = kbl_va_to_pa (l.initrd_base);
++    UINT64 pa_dtb    = kbl_va_to_pa (l.dtb_base);
++    UINT64 pa_kernel = kbl_va_to_pa (l.kernel_entry);
++    if (!pa_initrd || !pa_dtb || !pa_kernel) {
++        efi_log(L"kbl-recovery: address translation failed");
++        efi_print(L"Recovery: cannot map memory\r\n");
++        return EFI_NOT_FOUND;
++    }
++    { CHAR16 m[112]; SPrint(m, sizeof(m),
++        L"kbl-recovery: pa kernel %lx dtb %lx initrd %lx",
++        pa_kernel, pa_dtb, pa_initrd); efi_log(m); BS->Stall (300000); }
++    { UINT64 code = (UINT64)(UINTN)&kbl_jump;
++      CHAR16 m[96]; SPrint(m, sizeof(m), L"kbl-recovery: code %lx pa %lx",
++                           code, kbl_va_to_pa (code));
++      efi_log(m); BS->Stall (300000); }
++
++    UINT64 ivals[2] = { pa_initrd, pa_initrd + res->initrd_size };
 +    UINT64 be;
 +    efi_log(L"kbl-recovery: 5a initrd-start"); BS->Stall (300000);
 +    be = __builtin_bswap64 (ivals[0]);
@@ -568,7 +611,7 @@ index b0d8801..bf28b19 100644
 +
 +    efi_log(L"kbl-recovery: 8/9 getting the memory map");
 +    efi_log(L"kbl-recovery: 8/9 raw jump"); BS->Stall (500000);
-+    kbl_jump ((UINTN)l.kernel_entry, (UINTN)l.dtb_base, fb);
++    kbl_jump ((UINTN)pa_kernel, (UINTN)pa_dtb, (UINTN)pa_fb);
 +}
 +
  EFI_STATUS visor_boot(boot_entry_t *entry, EFI_SYSTEM_TABLE *st) {
