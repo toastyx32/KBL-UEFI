@@ -1,5 +1,5 @@
 diff --git a/src/boot/linux_boot.c b/src/boot/linux_boot.c
-index b0d8801..0be825c 100644
+index b0d8801..79ef07c 100644
 --- a/src/boot/linux_boot.c
 +++ b/src/boot/linux_boot.c
 @@ -1,5 +1,6 @@
@@ -9,7 +9,7 @@ index b0d8801..0be825c 100644
  
  static int linux_is_pe_image(const UINT8 *data, UINTN size) {
      if (!data || size < 0x40 || data[0] != 'M' || data[1] != 'Z') return 0;
-@@ -202,10 +203,572 @@ static void windows_try_bootnext(boot_entry_t *entry) {
+@@ -202,10 +203,571 @@ static void windows_try_bootnext(boot_entry_t *entry) {
      RT->ResetSystem(EfiResetCold, EFI_SUCCESS, 0, NULL);
  }
  
@@ -310,17 +310,6 @@ index b0d8801..0be825c 100644
 +    efi_free_pool (map);
 +}
 +
-+/* W^X: the kernel pages are read-only and executable once they are filled. */
-+static void kbl_protect_kernel (UINTN base, UINTN size) {
-+    EFI_GUID mag = { 0xf4560cf6, 0x40ec, 0x4b4a,
-+                     { 0xa1, 0x92, 0xbf, 0x1d, 0x57, 0xd0, 0xb1, 0x89 } };
-+    struct { EFI_STATUS (EFIAPI *get)(void *, UINT64, UINT64, UINT64 *);
-+             EFI_STATUS (EFIAPI *set)(void *, UINT64, UINT64, UINT64); } *ma = NULL;
-+
-+    if (!EFI_ERROR (BS->LocateProtocol (&mag, NULL, (void **)&ma)) && ma != NULL)
-+        ma->set (ma, (UINT64)base, (UINT64)size, EFI_MEMORY_RO);
-+}
-+
 +/* Place kernel (2 MiB aligned), initrd and DTB in the same 1 GiB window.
 + * AllocateAddress only succeeds on free memory, so scanning is safe. */
 +static EFI_STATUS kbl_layout(KBL_LAYOUT *l, UINT64 text_offset, UINT64 footprint,
@@ -459,6 +448,16 @@ index b0d8801..0be825c 100644
 +        "mov x1, xzr\n"
 +        "mov x2, xzr\n"
 +        "mov x3, xzr\n"
++        /* post-ExitBootServices marker: a green block at the top-left of the
++         * splash framebuffer. No boot services needed. */
++        "movz x10, #0xE100, lsl #16\n"
++        "movz w11, #0xFF\n"
++        "lsl w11, w11, #8\n"
++        "movz x15, #0x1\n"
++        "lsl x15, x15, #16\n"
++        "7: str w11, [x10], #4\n"
++        "subs x15, x15, #1\n"
++        "b.ne 7b\n"
 +        "br x4\n");
 +}
 +
@@ -520,8 +519,7 @@ index b0d8801..0be825c 100644
 +    }
 +
 +    efi_log(L"kbl-recovery: 6/9 protecting + flushing caches");
-+    efi_log(L"kbl-recovery: 6a marking the kernel pages read-only");
-+    kbl_protect_kernel ((UINTN)l.kernel_entry, (UINTN)KBL_PAGES(footprint) * 0x1000);
++    /* The kernel sets up its own MMU and W^X; only clean the caches. */
 +    efi_log(L"kbl-recovery: 6b cleaning kernel/initrd/dtb caches");
 +    kbl_clean_range ((UINTN)l.kernel_entry, (UINTN)res->kernel_size);
 +    kbl_clean_range ((UINTN)l.initrd_base, (UINTN)res->initrd_size);
@@ -558,6 +556,7 @@ index b0d8801..0be825c 100644
 +            status = BS->GetMemoryMap (&map_size, map, &map_key, &desc_size, &desc_ver);
 +        }
 +        if (EFI_ERROR (status)) break;
++        efi_log(L"kbl-recovery: 8b memory map ok - calling ExitBootServices");
 +        status = BS->ExitBootServices (IH, map_key);
 +        if (!EFI_ERROR (status)) break;
 +    }
