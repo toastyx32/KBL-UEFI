@@ -1,0 +1,57 @@
+diff --git a/Platforms/Samsung/a52sxqPkg/a52sxq.fdf b/Platforms/Samsung/a52sxqPkg/a52sxq.fdf
+index b6be4a5..42f1087 100644
+--- a/Platforms/Samsung/a52sxqPkg/a52sxq.fdf
++++ b/Platforms/Samsung/a52sxqPkg/a52sxq.fdf
+@@ -104,6 +104,17 @@ READ_LOCK_STATUS   = TRUE
+ 
+   !include QcomPkg/Extra.fdf.inc
+ 
++  # KBL: Limine boot manager, built by the KBL build script into
++  # a52sxqPkg/KblLimine.efi (src/build-a52sxq.sh). It occupies the
++  # PcdShellFile slot (PcBdsPkg), so MsBootOptionsLibRegisterDefaultBootOptions
++  # registers it as the default FV boot option ("Internal UEFI Shell").
++  # Limine is a separate BSD-2-Clause PE32 application in the same FV
++  # (aggregation); its UI code is unmodified. See src/limine/.
++  FILE APPLICATION = C57AD6B7-0515-40A8-9D21-551652854E37 {
++    SECTION UI = "Limine"
++    SECTION PE32 = a52sxqPkg/KblLimine.efi
++  }
++
+ [FV.FVMAIN_COMPACT]
+ FvAlignment        = 8
+ ERASE_POLARITY     = 1
+diff --git a/Silicon/Silicium/SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTable.c b/Silicon/Silicium/SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTable.c
+index fe0c0d9..2dbddb1 100644
+--- a/Silicon/Silicium/SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTable.c
++++ b/Silicon/Silicium/SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTable.c
+@@ -451,6 +451,30 @@ RegisterSmBiosTables ()
+   // Register Memory Tables
+   RegisterTable ((EFI_SMBIOS_TABLE_HEADER *)&mSmBiosType17.Table, mSmBiosType17.Strings, NULL);
+   RegisterTable ((EFI_SMBIOS_TABLE_HEADER *)&mSmBiosType19.Table, mSmBiosType19.Strings, NULL);
++
++  // Register OEM Strings (TYPE11) with the KBL Limine configuration.
++  // Limine reads its config from this string ("limine:config:..." -
++  // see Limine common/lib/config.c init_config_smbios()); the a52sxq
++  // has no ESP to put limine.conf on. This is KBL platform glue (see
++  // the KBL repository, src/limine/limine.conf); the string content
++  // must match that file (comments stripped).
++  {
++    STATIC CONST CHAR8  mKblLimineConfig[] =
++      "limine:config:timeout: no\n"
++      "term_font_scale: 2\n"
++      "/KBL test entry\n"
++      "    comment: Placeholder entry - navigation test only\n"
++      "    protocol: efi_chainload\n"
++      "    image_path: boot():/EFI/kbl/boot.efi";
++    STATIC CHAR8 *mKblLimineStrings[] = { (CHAR8 *)mKblLimineConfig, NULL };
++    SMBIOS_TABLE_TYPE11  Type11;
++
++    ZeroMem (&Type11, sizeof (Type11));
++    Type11.Hdr.Type         = EFI_SMBIOS_TYPE_OEM_STRINGS;
++    Type11.Hdr.Length       = sizeof (Type11);
++    Type11.StringCount      = 1;
++    RegisterTable ((EFI_SMBIOS_TABLE_HEADER *)&Type11, mKblLimineStrings, NULL);
++  }
+ }
+ 
+ VOID

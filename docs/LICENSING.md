@@ -17,6 +17,12 @@ Third-party components bundled by the upstream bases keep their own licenses: Li
 its dependencies in `external/limine/3RDPARTY.md` (PicoEFI, Flanterm, libfdt, stb, ...),
 Mu-Silicium's are listed in its tree.
 
+KBL's build-time patches to Limine (`src/limine/patches/`, plus the no-mouse stub) and to
+Mu-Silicium (`src/patches/mu-silicium/`) are derivatives of those projects and keep their
+licenses; Limine's `COPYING` and `3RDPARTY.md` and Mu-Silicium's `LICENSE` ship in the
+installer zip. Limine is included as a separate PE32 application in the firmware volume
+(aggregation), not linked into Mu-Silicium binaries.
+
 ## Rules
 
 1. Every source file we write carries an SPDX header.

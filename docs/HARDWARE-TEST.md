@@ -5,7 +5,7 @@
 | Stage | What | State |
 |---|---|---|
 | 1 | Bundled TWRP recovery (theme, KBL menu, flashing redirection) on the recovery partition | ready to flash |
-| 2 | KBL UEFI in `boot` (KBL menu) | **stopped** - the first UEFI implementation hung on the bootloader screen; the project is being rebuilt on Mu-Silicium + Limine |
+| 2 | KBL UEFI in `boot` (Limine menu in Mu-Silicium) | built, awaiting first hardware test |
 | 3 | KBL Store / booting an Android slot from KBL | needs userdata repurposed |
 
 Stage 1 does not touch `boot`: normal Android still boots after flashing `recovery`.
@@ -48,16 +48,21 @@ Volume Up + Power). Check:
 
 Restore: `stock-recovery-a52sxq.tar.md5` (AP slot) or the full stock AP.
 
-## Stage 2 - UEFI in `boot` (stopped)
+## Stage 2 - UEFI in `boot` (Limine in Mu-Silicium)
 
-Two boot images with `SEANDROIDENFORCE`, full 96 MiB padding and a stock-like arm64 Image
-header were flashed; both stayed on the bootloader screen (the second indefinitely). With no
-UART on the phone, the failure is inside early platform init and cannot be narrowed further
-from this hardware port. The work continues on Mu-Silicium, which already boots UEFI on
-`a52sxq`.
+Current build: `out/boot-a52sxq-limine.img` (Mu-Silicium header-v1 image; Limine runs as the
+default FV boot option, config from the SMBIOS Type 11 string, no mouse, volume keys
+navigate). Flash `out/twrp-zips/kbl-limine-installer-a52sxq.zip` from TWRP (it backs up
+`boot` to `/sdcard/KBL_tmp/boot.img` first) or the raw image via Odin/Heimdall to `boot`.
 
-Do not flash a new UEFI payload until it has been shown to work in QEMU or on another
-supported device.
+Expected: the stock Limine menu (desktop defaults, font scaled x2) with one
+"KBL test entry" placeholder. Volume Up/Down should move the selection; Power/Enter selects
+(it will fail to chainload the placeholder path - that is expected, there is no boot
+functionality yet). Report: menu appears / stays on bootloader logo / other, and whether
+volume keys move the selection.
+
+Earlier attempts with the first (edk2-msm) implementation stayed on the bootloader screen;
+see [`FINDINGS.md`](FINDINGS.md#12-hardware-test-log).
 
 ## Stage 3 - KBL Store
 

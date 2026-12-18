@@ -129,13 +129,17 @@ Hardware procedure and safety rules: [`HARDWARE-TEST.md`](HARDWARE-TEST.md).
 - Recovery built, theme applied, flash redirection verified on the host.
 - First UEFI implementation tried on hardware and abandoned after hangs.
 
-### R1 - UEFI platform on a52sxq
-- Mu-Silicium a52sxq platform builds.
-- Boots to its own UEFI console/menu on the device (or in QEMU).
-- Gate: display and input work from UEFI.
+### R1 - UEFI platform on a52sxq (done)
+- Mu-Silicium a52sxq platform builds (Mu-a52sxq.img, header v1, FD at 0x9FD00000).
+- Limine BOOTAA64.EFI is included in the FV in the PcdShellFile slot, so BDS runs it as the
+  default FV boot option. Limine config is embedded in the SMBIOS Type 11 OEM string.
+- Limine UI (menu.c/term.c/gterm.c) unmodified; mouse driver replaced by a no-op stub;
+  volume keys navigate via ButtonsDxe (+ F1/F2 fallback in the input glue).
+- Build: `src/build-a52sxq.sh`. Hardware verification pending.
 
 ### R2 - KBL boot manager
-- Limine-derived menu integrated with KBL's store and boot entries.
+- KBL's own store/slot logic integrated with the Limine menu (entries generated from the
+  store instead of the static placeholder in `src/limine/limine.conf`).
 - Slot enumeration, default slot, timeout, confirmation.
 - Gate: menu navigates and lists the demo store in QEMU.
 

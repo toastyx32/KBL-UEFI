@@ -286,6 +286,14 @@ Facts:
 
 ## 13. Upstream bases
 
+Build status (2026-12-18): `src/build-a52sxq.sh` builds Limine (unmodified UI, no-mouse stub)
+and Mu-Silicium with KBL patches, producing `out/boot-a52sxq-limine.img` (boot header v1,
+FD at `0x9FD00000`, FVMAIN_COMPACT 56% full) and a TWRP installer zip. Limine sits in the FV
+in the `PcdShellFile` slot (`C57AD6B7-0515-40A8-9D21-551652854E37`, verified in the built FD),
+so BDS runs it as the default FV boot option. Its config is embedded in the SMBIOS Type 11
+OEM string (`timeout: no`, `term_font_scale: 2`, one placeholder entry); the stock desktop
+look is otherwise untouched. Hardware verification is pending.
+
 ### Limine
 
 - Version surveyed: **12.12.0** (`external/limine`), license **BSD-2-Clause**, Copyright
