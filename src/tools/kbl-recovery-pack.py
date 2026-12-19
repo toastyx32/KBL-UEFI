@@ -142,10 +142,8 @@ def hypervisor_fixes(dtb):
         fixed = apply_overlay(dtb, HYPERVISOR_OVERLAY)
         if fixed:
             dtb = fixed
-    if b"qcom,hh-watchdog" in dtb:
-        fixed = apply_overlay(dtb, HH_WDT_OVERLAY)
-        if fixed:
-            dtb = fixed
+    # The hh-watchdog node stays enabled: the hypervisor watchdog keeps
+    # running regardless, and the driver is what pets it.
     return dtb
 
 
