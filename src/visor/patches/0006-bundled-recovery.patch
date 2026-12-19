@@ -1,5 +1,5 @@
 diff --git a/src/boot/linux_boot.c b/src/boot/linux_boot.c
-index b0d8801..53a95a9 100644
+index b0d8801..857cb43 100644
 --- a/src/boot/linux_boot.c
 +++ b/src/boot/linux_boot.c
 @@ -1,5 +1,6 @@
@@ -9,7 +9,7 @@ index b0d8801..53a95a9 100644
  
  static int linux_is_pe_image(const UINT8 *data, UINTN size) {
      if (!data || size < 0x40 || data[0] != 'M' || data[1] != 'Z') return 0;
-@@ -202,10 +203,846 @@ static void windows_try_bootnext(boot_entry_t *entry) {
+@@ -202,10 +203,907 @@ static void windows_try_bootnext(boot_entry_t *entry) {
      RT->ResetSystem(EfiResetCold, EFI_SUCCESS, 0, NULL);
  }
  
@@ -255,6 +255,61 @@ index b0d8801..53a95a9 100644
 +#define KBL_2MB  0x200000ULL
 +#define KBL_1GB  0x40000000ULL
 +#define KBL_PAGES(x) (((x) + 0xFFFULL) / 0x1000ULL)
++
++/* struct screen_info (uapi/linux/screen_info.h), packed. The EFI stub
++ * normally fills this in from the GOP; in raw mode there is no stub, so
++ * Visor writes it into the loaded kernel copy itself. earlycon=efifb then
++ * draws printk output on the framebuffer during early boot. */
++typedef struct {
++    UINT8  orig_x, orig_y;
++    UINT16 ext_mem_k, orig_video_page;
++    UINT8  orig_video_mode, orig_video_cols, flags, unused2;
++    UINT16 orig_video_ega_bx, unused3;
++    UINT8  orig_video_lines, orig_video_isVGA;
++    UINT16 orig_video_points;
++    UINT16 lfb_width, lfb_height, lfb_depth;
++    UINT32 lfb_base, lfb_size;
++    UINT16 cl_magic, cl_offset, lfb_linelength;
++    UINT8  red_size, red_pos, green_size, green_pos;
++    UINT8  blue_size, blue_pos, rsvd_size, rsvd_pos;
++    UINT16 vesapm_seg, vesapm_off, pages, vesa_attributes;
++    UINT32 capabilities, ext_lfb_base;
++    UINT8  reserved[2];
++} __attribute__((packed)) KBL_SCREEN_INFO;
++
++#define KBL_VIDEO_TYPE_EFI              0x70
++#define KBL_VIDEO_CAPABILITY_64BIT_BASE  (1u << 1)
++
++static void kbl_fill_screen_info (KBL_SCREEN_INFO *si,
++                                  EFI_GRAPHICS_OUTPUT_PROTOCOL *gop,
++                                  UINT64 fb_pa) {
++    EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *mi = gop->Mode->Info;
++
++    for (UINTN i = 0; i < sizeof(*si); i++) ((UINT8 *)si)[i] = 0;
++
++    si->orig_video_isVGA = KBL_VIDEO_TYPE_EFI;
++    si->lfb_width  = (UINT16)mi->HorizontalResolution;
++    si->lfb_height = (UINT16)mi->VerticalResolution;
++    si->lfb_depth  = 32;
++    si->lfb_linelength = (UINT16)(mi->PixelsPerScanLine * 4);
++    si->lfb_size   = gop->Mode->FrameBufferSize;
++    si->lfb_base   = (UINT32)fb_pa;
++    si->ext_lfb_base = (UINT32)(fb_pa >> 32);
++    if (si->ext_lfb_base)
++        si->capabilities |= KBL_VIDEO_CAPABILITY_64BIT_BASE;
++    si->pages = 1;
++
++    if (mi->PixelFormat == PixelBlueGreenRedReserved8BitPerColor) {
++        si->red_size = 8; si->red_pos = 16;
++        si->green_size = 8; si->green_pos = 8;
++        si->blue_size = 8; si->blue_pos = 0;
++    } else {
++        si->red_size = 8; si->red_pos = 0;
++        si->green_size = 8; si->green_pos = 8;
++        si->blue_size = 8; si->blue_pos = 16;
++    }
++    si->rsvd_size = 8; si->rsvd_pos = 24;
++}
 +
 +typedef struct {
 +    UINT64 kernel_base, kernel_entry, kernel_pages;
@@ -710,7 +765,13 @@ index b0d8801..53a95a9 100644
 +    memcpy_our ((void *)(UINTN)l.initrd_base, initrd, res->initrd_size);
 +    memcpy_our ((void *)(UINTN)l.dtb_base, dtb, res->dtb_size);
 +
-+    kbl_install_trampoline (l.kernel_entry, l.kernel_base);
++    /* screen_info - _text for the bundled TWRP kernel (5.4.289 QGKI). */
++    if (gop && gop->Mode && gop->Mode->Info && pa_fb) {
++        UINTN si = l.kernel_entry + (UINTN)(0x126d8b80ULL - 0x10080000ULL);
++        kbl_fill_screen_info ((KBL_SCREEN_INFO *)si, gop, pa_fb);
++        efi_log(L"kbl-recovery: screen_info filled");
++    }
++
 +
 +    efi_log(L"kbl-recovery: 5/9 patching the device tree");
 +    UINT8 *rdtb = (UINT8 *)(UINTN)l.dtb_base;
