@@ -188,7 +188,7 @@ def main():
     ap.add_argument("output", type=Path, help="resource blob to write")
     ap.add_argument("--manifest", type=Path, help="optional text manifest")
     ap.add_argument("--extra-cmdline",
-                    default="earlycon=efifb,ram keep_bootcon ignore_loglevel "
+                    default="earlycon=efifb keep_bootcon ignore_loglevel "
                             "initcall_debug clk_ignore_unused pd_ignore_unused",
                     help="appended to the recovery cmdline (default: %(default)s)")
     ap.add_argument("--no-merge-dtbo", action="store_true",
