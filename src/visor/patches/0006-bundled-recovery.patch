@@ -1,5 +1,5 @@
 diff --git a/src/boot/linux_boot.c b/src/boot/linux_boot.c
-index b0d8801..ad01893 100644
+index b0d8801..185880b 100644
 --- a/src/boot/linux_boot.c
 +++ b/src/boot/linux_boot.c
 @@ -1,5 +1,6 @@
@@ -9,7 +9,7 @@ index b0d8801..ad01893 100644
  
  static int linux_is_pe_image(const UINT8 *data, UINTN size) {
      if (!data || size < 0x40 || data[0] != 'M' || data[1] != 'Z') return 0;
-@@ -202,10 +203,1201 @@ static void windows_try_bootnext(boot_entry_t *entry) {
+@@ -202,10 +203,1204 @@ static void windows_try_bootnext(boot_entry_t *entry) {
      RT->ResetSystem(EfiResetCold, EFI_SUCCESS, 0, NULL);
  }
  
@@ -1139,16 +1139,15 @@ index b0d8801..ad01893 100644
 +     * line, the call trace and its frames. The register/hex dump between
 +     * them is noise. Repeat the page so it can be photographed. */
 +    static const char *keys[] = {
-+        "pc :", "lr :", "sp :", "Call trace", "Internal error",
++        "pc :", "lr :", "Call trace", "Internal error",
 +        "Unable to handle", "Kernel panic", "Oops", "BUG:", "WARNING:",
-+        "CPU:", "Comm:", "pstate", "watchdog", "rcu", "stall", "hung",
-+        "panic",
++        "Comm:", "pstate", "panic",
 +    };
 +
 +    for (;;) {
 +        efi_print (L"last log: crash lines\r\n");
 +        UINTN i = 0, shown = 0, ctx = 0;
-+        while (i < size && shown < 55) {
++        while (i < size && shown < 36) {
 +            UINTN j = i;
 +            while (j < size && txt[j] != '\n') j++;
 +            UINTN n = j - i;
@@ -1170,13 +1169,17 @@ index b0d8801..ad01893 100644
 +                }
 +            }
 +            if (interesting) {
-+                CHAR16 line[160];
++                /* ">> " marks a matched line, "   " a context line */
++                CHAR16 line[164];
 +                UINTN m = n < 158 ? n : 158;
++                line[0] = (ctx && !next_ctx) ? L' ' : L'>';
++                line[1] = (ctx && !next_ctx) ? L' ' : L'>';
++                line[2] = L' ';
 +                for (UINTN q = 0; q < m; q++) {
 +                    CHAR8 c = (CHAR8)txt[i + q];
-+                    line[q] = (c >= 0x20 && c < 0x7f) ? (CHAR16)c : L' ';
++                    line[3 + q] = (c >= 0x20 && c < 0x7f) ? (CHAR16)c : L' ';
 +                }
-+                line[m] = 0;
++                line[3 + m] = 0;
 +                efi_print (line);
 +                efi_print (L"\r\n");
 +                shown++;
