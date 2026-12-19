@@ -1,5 +1,5 @@
 diff --git a/src/boot/linux_boot.c b/src/boot/linux_boot.c
-index b0d8801..eab3768 100644
+index b0d8801..8be4250 100644
 --- a/src/boot/linux_boot.c
 +++ b/src/boot/linux_boot.c
 @@ -1,5 +1,6 @@
@@ -9,7 +9,7 @@ index b0d8801..eab3768 100644
  
  static int linux_is_pe_image(const UINT8 *data, UINTN size) {
      if (!data || size < 0x40 || data[0] != 'M' || data[1] != 'Z') return 0;
-@@ -202,10 +203,1071 @@ static void windows_try_bootnext(boot_entry_t *entry) {
+@@ -202,10 +203,1176 @@ static void windows_try_bootnext(boot_entry_t *entry) {
      RT->ResetSystem(EfiResetCold, EFI_SUCCESS, 0, NULL);
  }
  
@@ -1066,10 +1066,115 @@ index b0d8801..eab3768 100644
 +    return EFI_SUCCESS;
 +}
 +
++/* ---- last kernel log from ramoops (debug) ------------------------------
++ * The kernel's console backend appends its output, uncompressed, to the
++ * ramoops console zone in persistent RAM. After a crash/reboot that zone
++ * still holds the previous boot's log, so Visor can show it before any
++ * kernel runs again.
++ *
++ * Layout for this device (a52sxq recovery DTB): ramoops at 0xF0B00000,
++ * 1 MiB, record/console/ftrace/pmsg 256 KiB each. The dump zone comes
++ * first, then the console zone.
++ */
++#define KBL_RAMOOPS_CONSOLE 0xF0B40000ULL
++#define KBL_RAMOOPS_SIZE    0x40000ULL
++#define KBL_PRAM_SIG        0x43474244u   /* "DBGC" */
++#define KBL_PRAM_HDR        12
++
++/* Is the range described by the UEFI memory map (and therefore mapped)? */
++static int kbl_range_mapped (UINT64 addr, UINT64 size) {
++    UINTN msz = 0, key = 0, dsz = 0;
++    UINT32 ver = 0;
++    EFI_STATUS s = BS->GetMemoryMap (&msz, NULL, &key, &dsz, &ver);
++    if (s != EFI_BUFFER_TOO_SMALL || !dsz) return 0;
++    msz += 8 * dsz;
++    EFI_MEMORY_DESCRIPTOR *map = efi_allocate_pool (msz);
++    if (!map) return 0;
++    s = BS->GetMemoryMap (&msz, map, &key, &dsz, &ver);
++    int ok = 0;
++    if (!EFI_ERROR (s)) {
++        UINT64 end = addr + size;
++        for (UINTN i = 0; i < msz / dsz; i++) {
++            EFI_MEMORY_DESCRIPTOR *m =
++                (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)map + i * dsz);
++            UINT64 mstart = m->PhysicalStart;
++            UINT64 mend = mstart + (m->NumberOfPages << 12);
++            if (mstart <= addr && mend >= end) { ok = 1; break; }
++        }
++    }
++    efi_free_pool (map);
++    return ok;
++}
++
++static EFI_STATUS kbl_show_last_log (void) {
++    if (!kbl_range_mapped (KBL_RAMOOPS_CONSOLE, KBL_RAMOOPS_SIZE)) {
++        efi_print (L"last log: ramoops is not mapped\r\n");
++        BS->Stall (10000000);
++        return EFI_NOT_FOUND;
++    }
++
++    volatile UINT32 *hdr = (volatile UINT32 *)(UINTN)KBL_RAMOOPS_CONSOLE;
++    UINT32 sig = hdr[0], start = hdr[1], size = hdr[2];
++    UINT8 *data = (UINT8 *)(UINTN)(KBL_RAMOOPS_CONSOLE + KBL_PRAM_HDR);
++    UINTN bufsize = KBL_RAMOOPS_SIZE - KBL_PRAM_HDR;
++
++    if (sig != KBL_PRAM_SIG || size == 0 || size > bufsize || start >= bufsize) {
++        efi_print (L"last log: nothing captured\r\n");
++        BS->Stall (5000000);
++        return EFI_NOT_FOUND;
++    }
++
++    UINT8 *txt = efi_allocate_pool (size + 1);
++    if (!txt) return EFI_OUT_OF_RESOURCES;
++    for (UINT32 i = 0; i < size; i++) {
++        UINT8 c = data[(start + i) % bufsize];
++        if (c == '\n' || c == '\r' || c == '\t' || (c >= 0x20 && c < 0x7f))
++            txt[i] = c;
++        else
++            txt[i] = '.';
++    }
++    txt[size] = 0;
++
++    /* keep the last ~70 lines: that is where a crash is */
++    UINTN cut = 0, lines = 0;
++    for (UINT32 i = size; i > 0; i--) {
++        if (txt[i - 1] == '\n' && ++lines >= 70) { cut = i; break; }
++    }
++
++    { CHAR16 m[96];
++      SPrint (m, sizeof(m), L"last log: %d bytes captured, from line %d:\r\n",
++              (int)size, (int)cut);
++      efi_print (m); }
++
++    CHAR16 line[160];
++    UINTN n = 0;
++    for (UINT32 i = (UINT32)cut; i < size; i++) {
++        CHAR8 c = (CHAR8)txt[i];
++        if (c == '\n' || n >= 158) {
++            line[n] = 0;
++            efi_print (line);
++            efi_print (L"\r\n");
++            n = 0;
++        } else if (c != '\r') {
++            line[n++] = (CHAR16)c;
++        }
++    }
++    if (n) { line[n] = 0; efi_print (line); efi_print (L"\r\n"); }
++
++    efi_free_pool (txt);
++    efi_print (L"last log: holding 60 s\r\n");
++    BS->Stall (60000000);
++    return EFI_SUCCESS;
++}
++
  EFI_STATUS visor_boot(boot_entry_t *entry, EFI_SYSTEM_TABLE *st) {
      EFI_STATUS status;
      UINTN kernel_size = 0;
  
++    if (entry->kbl_last_log) {
++        return kbl_show_last_log ();
++    }
++
 +    if (entry->kbl_abl_recovery) {
 +        return kbl_reboot_to_recovery (st);
 +    }
