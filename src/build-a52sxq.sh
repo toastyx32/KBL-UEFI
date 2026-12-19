@@ -103,7 +103,8 @@ if [[ -f $RECOVERY_IMG ]]; then
   echo "==> Bundled recovery"
   RESOURCES=$BUILD_ROOT/kbl-recovery.bin
   python3 "$ROOT/src/tools/kbl-recovery-pack.py" "$RECOVERY_IMG" "$RESOURCES" \
-    --manifest "$BUILD_ROOT/kbl-recovery.txt"
+    --manifest "$BUILD_ROOT/kbl-recovery.txt" \
+    --direct-boot "$OUT/boot-a52sxq-twrp-direct.img"
   # The ramdisk address is left as Mu's default: KBL does not use ABL's
   # placement, it reads the boot partition back from UEFI (see Visor's
   # kbl_recovery entry).

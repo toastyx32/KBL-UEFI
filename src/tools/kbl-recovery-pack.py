@@ -182,11 +182,55 @@ def parse_boot_v2(data):
     return kernel, ramdisk, dtb, cmdline, dtbo
 
 
+def write_direct_boot(out, data, kernel, ramdisk, dtb, cmdline):
+    """Pack the untouched recovery components as a plain boot image.
+
+    ABL boots this exactly like the recovery partition: no Mu, no KBL.
+    Used to check that the recovery kernel/ramdisk themselves boot.
+    """
+    import shutil
+    import subprocess
+    import tempfile
+
+    if not shutil.which("mkbootimg"):
+        print("warning: mkbootimg not found - no direct boot image", file=sys.stderr)
+        return
+
+    ka = u32(data, 12)
+    ra = u32(data, 20)
+    sa = u32(data, 28)
+    ta = u32(data, 32)
+    pg = u32(data, 36)
+    name = data[48:64].split(b"\0")[0].decode("ascii", "replace")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "kernel").write_bytes(kernel)
+        (t / "ramdisk").write_bytes(ramdisk)
+        (t / "dtb").write_bytes(dtb)
+        (t / "out.img").unlink(missing_ok=True)
+        cmd = ["mkbootimg", "--kernel", str(t / "kernel"),
+               "--ramdisk", str(t / "ramdisk"), "--dtb", str(t / "dtb"),
+               "--cmdline", cmdline, "--header_version", "2",
+               "--pagesize", str(pg), "--base", "0",
+               "--kernel_offset", hex(ka), "--ramdisk_offset", hex(ra),
+               "--second_offset", hex(sa), "--tags_offset", hex(ta),
+               "--board", name, "-o", str(t / "out.img")]
+        if subprocess.run(cmd, capture_output=True).returncode != 0:
+            print("warning: mkbootimg failed - no direct boot image", file=sys.stderr)
+            return
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes((t / "out.img").read_bytes() + b"SEANDROIDENFORCE")
+    print(f"direct boot image: {out}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("recovery", type=Path, help="TWRP recovery.img (boot v2)")
     ap.add_argument("output", type=Path, help="resource blob to write")
     ap.add_argument("--manifest", type=Path, help="optional text manifest")
+    ap.add_argument("--direct-boot", type=Path, metavar="IMG",
+                    help="also write the untouched recovery as a plain boot image")
     ap.add_argument("--extra-cmdline",
                     default="earlycon=efifb keep_bootcon loglevel=7 initcall_debug "
                             "clk_ignore_unused pd_ignore_unused "
@@ -213,6 +257,8 @@ def main():
 
     data = args.recovery.read_bytes()
     kernel, ramdisk, dtb, cmdline, dtbo = parse_boot_v2(data)
+    if args.direct_boot:
+        write_direct_boot(args.direct_boot, data, kernel, ramdisk, dtb, cmdline)
     if args.extra_cmdline:
         cmdline = (cmdline + " " + args.extra_cmdline).strip()
     if not args.no_merge_dtbo:
