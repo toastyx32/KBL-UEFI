@@ -102,8 +102,16 @@ RECOVERY_IMG=${RECOVERY_IMG:-$BUILD_ROOT/twrp-build/out/target/product/a52sxq/re
 if [[ -f $RECOVERY_IMG ]]; then
   echo "==> Bundled recovery"
   RESOURCES=$BUILD_ROOT/kbl-recovery.bin
+  # Use ABL's runtime DT and cmdline when available (pulled from the
+  # device): the most faithful input for the handoff experiment.
+  DT_ARGS=()
+  [[ -f $BUILD_ROOT/abl-runtime.dtb ]] && DT_ARGS+=(--base-dtb "$BUILD_ROOT/abl-runtime.dtb")
+  if [[ -f $BUILD_ROOT/abl-cmdline.txt ]]; then
+    DT_ARGS+=(--cmdline-file "$BUILD_ROOT/abl-cmdline.txt"
+              --extra-cmdline "earlycon=efifb keep_bootcon loglevel=7 initcall_debug deferred_probe_timeout=10")
+  fi
   python3 "$ROOT/src/tools/kbl-recovery-pack.py" "$RECOVERY_IMG" "$RESOURCES" \
-    --manifest "$BUILD_ROOT/kbl-recovery.txt" \
+    --manifest "$BUILD_ROOT/kbl-recovery.txt" "${DT_ARGS[@]}" \
     --direct-boot "$OUT/boot-a52sxq-twrp-direct.img"
   # The ramdisk address is left as Mu's default: KBL does not use ABL's
   # placement, it reads the boot partition back from UEFI (see Visor's

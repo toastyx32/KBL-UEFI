@@ -177,7 +177,7 @@ def prepare_dtb(dtb, cmdline):
         subprocess.run(["fdtput", "-t", "x", path, "/chosen",
                         "linux,initrd-end", "0", "0"], check=True)
         subprocess.run(["fdtput", "-t", "s", path, "/chosen", "bootargs",
-                        "x" * 1024], check=True)
+                        "x" * 8192], check=True)
         return Path(path).read_bytes()
     finally:
         Path(path).unlink(missing_ok=True)
@@ -271,6 +271,10 @@ def main():
                             "kpti=off rcu_nocbs=0-7 rcupdate.rcu_expedited=1 "
                             "deferred_probe_timeout=10",
                     help="appended to the recovery cmdline (default: %(default)s)")
+    ap.add_argument("--base-dtb", type=Path,
+                    help="use this DT as the base (e.g. ABL's runtime DT) instead of the recovery DTB")
+    ap.add_argument("--cmdline-file", type=Path,
+                    help="replace the recovery cmdline with this file's contents")
     ap.add_argument("--no-merge-dtbo", action="store_true",
                     help="do not merge the first recovery DTBO overlay")
     ap.add_argument("--memory-dtb", type=Path,
@@ -283,12 +287,18 @@ def main():
     kernel, ramdisk, dtb, cmdline, dtbo = parse_boot_v2(data)
     if args.direct_boot:
         write_direct_boot(args.direct_boot, data, kernel, ramdisk, dtb, cmdline)
+    have_base = args.base_dtb is not None and args.base_dtb.exists()
+    if have_base:
+        dtb = args.base_dtb.read_bytes()
+    if args.cmdline_file is not None and args.cmdline_file.exists():
+        cmdline = args.cmdline_file.read_text().strip()
     if args.extra_cmdline:
         cmdline = (cmdline + " " + args.extra_cmdline).strip()
-    if not args.no_merge_dtbo:
+    if not have_base and not args.no_merge_dtbo:
         dtb = merge_dtbo(dtb, dtbo)
-    dtb = set_memory_node(dtb, args.memory_dtb)
-    dtb = add_hypervisor_node(dtb)
+    if not have_base:
+        dtb = set_memory_node(dtb, args.memory_dtb)
+        dtb = add_hypervisor_node(dtb)
     dtb = prepare_dtb(dtb, cmdline)
     if not kernel or not ramdisk:
         sys.exit("recovery image has no kernel/ramdisk")
