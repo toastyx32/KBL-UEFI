@@ -1,8 +1,8 @@
 diff --git a/src/include/gui.h b/src/include/gui.h
-index 2450553..ffaf8a1 100644
+index 2450553..e4a0e68 100644
 --- a/src/include/gui.h
 +++ b/src/include/gui.h
-@@ -157,6 +157,15 @@ typedef struct boot_entry {
+@@ -157,6 +157,13 @@ typedef struct boot_entry {
      UINTN   snap_sel;
  
      EFI_HANDLE hp_volume;
@@ -13,12 +13,10 @@ index 2450553..ffaf8a1 100644
 +    int kbl_stub;
 +    /* KBL: write the recovery BCB to misc and reset (adb reboot recovery). */
 +    int kbl_abl_recovery;
-+    /* KBL: print a diff between the ABL-built DT and our packed DT. */
-+    int kbl_dt_diff;
  } boot_entry_t;
  
  typedef struct gui_state {
-@@ -194,6 +203,12 @@ typedef struct gui_state {
+@@ -194,6 +201,12 @@ typedef struct gui_state {
      int running;
      int action;
  
