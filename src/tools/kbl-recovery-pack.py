@@ -243,7 +243,8 @@ def main():
                             "androidboot.keymaster=1 "
                             "msm_drm.dsi_display0=ss_dsi_panel_S6E3FC3_AMS646YD01_LO_FHD: "
                             "msm_drm.lcd_id=80000A "
-                            "kpti=off rcu_nocbs=0-7 rcupdate.rcu_expedited=1",
+                            "kpti=off rcu_nocbs=0-7 rcupdate.rcu_expedited=1 "
+                            "deferred_probe_timeout=10",
                     help="appended to the recovery cmdline (default: %(default)s)")
     ap.add_argument("--no-merge-dtbo", action="store_true",
                     help="do not merge the first recovery DTBO overlay")
