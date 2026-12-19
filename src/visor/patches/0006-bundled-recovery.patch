@@ -1,5 +1,5 @@
 diff --git a/src/boot/linux_boot.c b/src/boot/linux_boot.c
-index b0d8801..185880b 100644
+index b0d8801..59eee67 100644
 --- a/src/boot/linux_boot.c
 +++ b/src/boot/linux_boot.c
 @@ -1,5 +1,6 @@
@@ -9,7 +9,7 @@ index b0d8801..185880b 100644
  
  static int linux_is_pe_image(const UINT8 *data, UINTN size) {
      if (!data || size < 0x40 || data[0] != 'M' || data[1] != 'Z') return 0;
-@@ -202,10 +203,1204 @@ static void windows_try_bootnext(boot_entry_t *entry) {
+@@ -202,10 +203,1234 @@ static void windows_try_bootnext(boot_entry_t *entry) {
      RT->ResetSystem(EfiResetCold, EFI_SUCCESS, 0, NULL);
  }
  
@@ -994,6 +994,36 @@ index b0d8801..185880b 100644
 +    efi_log(L"kbl-recovery: 7/9 quiescing GIC, watchdog"); BS->Stall (300000);
 +    kbl_quiesce_interrupts ();
 +    BS->SetWatchdogTimer (0, 0, 0, NULL);
++
++    /* KASLR: ABL stores a random seed in /chosen/kaslr-seed (zero here
++     * when booting through KBL). Use EFI_RNG when the firmware has it,
++     * otherwise the platform PRNG, so the kernel randomises itself. */
++    {
++        UINT64 seed = 0;
++        EFI_RNG_PROTOCOL *rng = NULL;
++        EFI_GUID rng_guid = { 0x3152bca5, 0xeade, 0x433d,
++                              { 0x86, 0x2e, 0xc0, 0x1c, 0xdc, 0x29, 0x1f, 0x44 } };
++        if (!EFI_ERROR (BS->LocateProtocol (&rng_guid, NULL, (void **)&rng)) && rng)
++            rng->GetRNG (rng, NULL, sizeof(seed), (UINT8 *)&seed);
++        if (!seed) seed = ((UINT64)efi_rand () << 32) | efi_rand ();
++        if (!seed) seed = 0x123456789abcdefULL;
++        UINT64 be_seed = __builtin_bswap64 (seed);
++        if (!kbl_fdt_set_in (rdtb, "chosen", "kaslr-seed", &be_seed, 8))
++            efi_log(L"kbl-recovery: no kaslr-seed property");
++        else
++            efi_log(L"kbl-recovery: kaslr-seed installed");
++    }
++
++    /* ReadyToBoot: BDS normally signals it before exiting boot services;
++     * drivers may do final hardware work there. */
++    {
++        EFI_EVENT ev = NULL;
++        EFI_GUID rt_guid = { 0x7ce88fb3, 0x4bd7, 0x4679,
++                            { 0x87, 0xa8, 0xb7, 0xd2, 0xd8, 0xd2, 0xc0, 0xe5 } };
++        if (!EFI_ERROR (BS->CreateEventEx (EVT_NOTIFY_SIGNAL, TPL_CALLBACK,
++                                          NULL, NULL, &rt_guid, &ev)))
++            BS->SignalEvent (ev);
++    }
 +
 +    efi_log(L"kbl-recovery: 8/9 exiting boot services"); BS->Stall (300000);
 +    efi_log_close ();
