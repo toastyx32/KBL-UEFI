@@ -73,31 +73,56 @@ def merge_dtbo(dtb, dtbo):
         return dtb
 
 
-def set_psci_node(dtb, method="smc"):
-    """Add /psci if the DTB has none (ABL normally adds it at boot)."""
+def add_hypervisor_node(dtb):
+    """Add the /hypervisor subtree ABL provides (Gunyah/Haven VM id).
+
+    Only the VM id node is added: the resource-manager-rpc node carries
+    capability handles that the hypervisor allocates per boot, so stale
+    values from another boot would be worse than absent.
+    """
     import shutil
     import subprocess
     import tempfile
 
-    if not shutil.which("fdtput"):
-        print("warning: fdtput not found - /psci not added", file=sys.stderr)
+    if not (shutil.which("dtc") and shutil.which("fdtoverlay")):
+        print("warning: dtc/fdtoverlay not found - /hypervisor not added", file=sys.stderr)
         return dtb
-    with tempfile.NamedTemporaryFile(suffix=".dtb", delete=False) as tmp:
-        tmp.write(dtb)
-        path = tmp.name
-    try:
-        probe = subprocess.run(["fdtget", path, "/psci", "method"],
-                               capture_output=True)
-        if probe.returncode == 0:
+
+    overlay = """
+/dts-v1/;
+/plugin/;
+/ {
+    fragment@kbl_hypervisor {
+        target-path = "/";
+        __overlay__ {
+            hypervisor {
+                #address-cells = <2>;
+                #size-cells = <0>;
+                compatible = "qcom,haven-hypervisor-1.0", "qcom,haven-hypervisor", "simple-bus";
+                qcom,haven-vm {
+                    compatible = "qcom,haven-vm-id-1.0", "qcom,haven-vm-id";
+                    qcom,vmid = <3>;
+                    qcom,vendor = "Qualcomm";
+                };
+            };
+        };
+    };
+};
+"""
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "ov.dts").write_text(overlay)
+        base = t / "base.dtb"
+        base.write_bytes(dtb)
+        if subprocess.run(["dtc", "-I", "dts", "-O", "dtb", "-o", str(t / "ov.dtbo"),
+                           str(t / "ov.dts")], capture_output=True).returncode != 0:
+            print("warning: dtc failed - /hypervisor not added", file=sys.stderr)
             return dtb
-        subprocess.run(["fdtput", "-c", path, "/psci"], capture_output=True)
-        subprocess.run(["fdtput", "-t", "s", path, "/psci", "compatible",
-                        "arm,psci-1.0"], check=True)
-        subprocess.run(["fdtput", "-t", "s", path, "/psci", "method",
-                        method], check=True)
-        return Path(path).read_bytes()
-    finally:
-        Path(path).unlink(missing_ok=True)
+        if subprocess.run(["fdtoverlay", "-i", str(base), "-o", str(t / "out.dtb"),
+                           str(t / "ov.dtbo")], capture_output=True).returncode != 0:
+            print("warning: fdtoverlay failed - /hypervisor not added", file=sys.stderr)
+            return dtb
+        return (t / "out.dtb").read_bytes()
 
 
 def set_memory_node(dtb, memory_dtb):
@@ -248,8 +273,6 @@ def main():
                     help="appended to the recovery cmdline (default: %(default)s)")
     ap.add_argument("--no-merge-dtbo", action="store_true",
                     help="do not merge the first recovery DTBO overlay")
-    ap.add_argument("--psci-method", default="smc",
-                    help="PSCI conduit to write into /psci if missing (default: %(default)s)")
     ap.add_argument("--memory-dtb", type=Path,
                     default=Path(__file__).resolve().parents[2] /
                             "external/Mu-Silicium/Resources/DTBs/a52sxq.dtb",
@@ -265,7 +288,7 @@ def main():
     if not args.no_merge_dtbo:
         dtb = merge_dtbo(dtb, dtbo)
     dtb = set_memory_node(dtb, args.memory_dtb)
-    dtb = set_psci_node(dtb, args.psci_method)
+    dtb = add_hypervisor_node(dtb)
     dtb = prepare_dtb(dtb, cmdline)
     if not kernel or not ramdisk:
         sys.exit("recovery image has no kernel/ramdisk")
