@@ -1,5 +1,5 @@
 diff --git a/src/boot/linux_boot.c b/src/boot/linux_boot.c
-index b0d8801..20a5530 100644
+index b0d8801..5ad0013 100644
 --- a/src/boot/linux_boot.c
 +++ b/src/boot/linux_boot.c
 @@ -1,5 +1,6 @@
@@ -9,7 +9,7 @@ index b0d8801..20a5530 100644
  
  static int linux_is_pe_image(const UINT8 *data, UINTN size) {
      if (!data || size < 0x40 || data[0] != 'M' || data[1] != 'Z') return 0;
-@@ -202,10 +203,776 @@ static void windows_try_bootnext(boot_entry_t *entry) {
+@@ -202,10 +203,784 @@ static void windows_try_bootnext(boot_entry_t *entry) {
      RT->ResetSystem(EfiResetCold, EFI_SUCCESS, 0, NULL);
  }
  
@@ -626,6 +626,14 @@ index b0d8801..20a5530 100644
 +
 +    efi_log(L"kbl-recovery: stub StartImage");
 +    efi_log_close();
++    /* The kernel's EFI stub is built with shadow call stack support
++     * (-fsanitize=shadow-call-stack): its C prologues store x30 to [x18],
++     * but x18 is only initialised later in __primary_switched. A normal
++     * ABL boot jumps straight to the kernel and never runs the stub, so
++     * x18 holds whatever the firmware left (observed: a poison pattern).
++     * Give the stub a valid shadow stack for its lifetime. */
++    static UINT64 scs[4096] __attribute__((aligned(16)));
++    __asm__ volatile ("mov x18, %0" :: "r" ((UINT64)(UINTN)scs) : "memory");
 +    status = BS->StartImage (h, NULL, NULL);
 +
 +    initrd_unregister (initrd_handle);
