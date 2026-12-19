@@ -1,0 +1,33 @@
+diff --git a/Mu_Basecore/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c b/Mu_Basecore/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c
+index 9116ba9..5a4d351 100644
+--- a/Mu_Basecore/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c
++++ b/Mu_Basecore/UefiCpuPkg/Library/CpuExceptionHandlerLib/AArch64/CpuExceptionHandlerLib.c
+@@ -26,7 +26,7 @@
+ // Maximum number of characters to print to serial (UINT8s) and to console if
+ // available (as UINT16s)
+ //
+-#define MAX_PRINT_CHARS  100
++#define MAX_PRINT_CHARS  384
+ 
+ UINTN                   mMaxExceptionNumber                           = MAX_AARCH64_EXCEPTION;
+ EFI_EXCEPTION_CALLBACK  mExceptionHandlers[MAX_AARCH64_EXCEPTION + 1] = { 0 };
+@@ -304,7 +304,18 @@ DumpCpuContext (
+ 
+   mRecursiveException = TRUE;
+ 
+-  CharCount = AsciiSPrint (Buffer, sizeof (Buffer), "\n\n%a Exception at 0x%016lx\n", mExceptionTypeString[ExceptionType], SystemContext.SystemContextAArch64->ELR);
++  CharCount = AsciiSPrint (
++               Buffer, sizeof (Buffer),
++               "\n\n%a Exception at 0x%016lx\n ESR 0x%08lx EC 0x%02x ISS 0x%06x\n FAR 0x%016lx SP 0x%016lx\n X18 0x%016lx SPSR 0x%08lx\n",
++               mExceptionTypeString[ExceptionType],
++               SystemContext.SystemContextAArch64->ELR,
++               SystemContext.SystemContextAArch64->ESR,
++               (SystemContext.SystemContextAArch64->ESR & 0xFC000000) >> 26,
++               SystemContext.SystemContextAArch64->ESR & 0x1FFFFFF,
++               SystemContext.SystemContextAArch64->FAR,
++               SystemContext.SystemContextAArch64->SP,
++               SystemContext.SystemContextAArch64->X18,
++               SystemContext.SystemContextAArch64->SPSR);
+   SerialPortWrite ((UINT8 *)Buffer, CharCount);
+ 
+   // Prepare a unicode buffer for ConOut, if applicable, in case the buffer
