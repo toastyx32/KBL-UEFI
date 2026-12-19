@@ -1,5 +1,5 @@
 diff --git a/src/boot/linux_boot.c b/src/boot/linux_boot.c
-index b0d8801..8be4250 100644
+index b0d8801..12dd163 100644
 --- a/src/boot/linux_boot.c
 +++ b/src/boot/linux_boot.c
 @@ -1,5 +1,6 @@
@@ -9,7 +9,7 @@ index b0d8801..8be4250 100644
  
  static int linux_is_pe_image(const UINT8 *data, UINTN size) {
      if (!data || size < 0x40 || data[0] != 'M' || data[1] != 'Z') return 0;
-@@ -202,10 +203,1176 @@ static void windows_try_bootnext(boot_entry_t *entry) {
+@@ -202,10 +203,1200 @@ static void windows_try_bootnext(boot_entry_t *entry) {
      RT->ResetSystem(EfiResetCold, EFI_SUCCESS, 0, NULL);
  }
  
@@ -1135,35 +1135,59 @@ index b0d8801..8be4250 100644
 +    }
 +    txt[size] = 0;
 +
-+    /* keep the last ~70 lines: that is where a crash is */
-+    UINTN cut = 0, lines = 0;
-+    for (UINT32 i = size; i > 0; i--) {
-+        if (txt[i - 1] == '\n' && ++lines >= 70) { cut = i; break; }
-+    }
-+
-+    { CHAR16 m[96];
-+      SPrint (m, sizeof(m), L"last log: %d bytes captured, from line %d:\r\n",
-+              (int)size, (int)cut);
-+      efi_print (m); }
-+
-+    CHAR16 line[160];
-+    UINTN n = 0;
-+    for (UINT32 i = (UINT32)cut; i < size; i++) {
-+        CHAR8 c = (CHAR8)txt[i];
-+        if (c == '\n' || n >= 158) {
-+            line[n] = 0;
-+            efi_print (line);
-+            efi_print (L"\r\n");
-+            n = 0;
-+        } else if (c != '\r') {
-+            line[n++] = (CHAR16)c;
++    /* Start at the last panic/oops marker if there is one: the crash
++     * header and call trace are what matter, not the trailing dump. */
++    static const char *marks[] = {
++        "Kernel panic", "Unable to handle kernel", "Internal error",
++        "Oops", "BUG: ", "synchronous exception",
++    };
++    UINTN cut = 0;
++    for (UINTN m = 0; m < sizeof(marks) / sizeof(marks[0]); m++) {
++        UINTN mlen = 0;
++        while (marks[m][mlen]) mlen++;
++        for (UINTN i = 0; i + mlen <= size; i++) {
++            UINTN k = 0;
++            while (k < mlen && txt[i + k] == (UINT8)marks[m][k]) k++;
++            if (k == mlen && i > cut) cut = i;
 +        }
 +    }
-+    if (n) { line[n] = 0; efi_print (line); efi_print (L"\r\n"); }
++    if (!cut) {
++        UINTN lines = 0;
++        for (UINT32 i = size; i > 0; i--)
++            if (txt[i - 1] == '\n' && ++lines >= 70) { cut = i; break; }
++    }
++
++    /* Page through the log so each screenful can be photographed. */
++    UINTN pos = cut, page = 1;
++    for (;;) {
++        CHAR16 m[112];
++        SPrint (m, sizeof(m), L"last log: %d bytes, page %d from %d\r\n",
++                (int)size, (int)page, (int)pos);
++        efi_print (m);
++
++        CHAR16 line[160];
++        UINTN n = 0, printed = 0, i = pos;
++        while (i < size && printed < 60) {
++            CHAR8 c = (CHAR8)txt[i++];
++            if (c == '\n' || n >= 158) {
++                line[n] = 0;
++                efi_print (line);
++                efi_print (L"\r\n");
++                n = 0;
++                printed++;
++            } else if (c != '\r') {
++                line[n++] = (CHAR16)c;
++            }
++        }
++        if (n) { line[n] = 0; efi_print (line); efi_print (L"\r\n"); }
++
++        pos = i;
++        if (pos >= size) { pos = cut; page = 1; }
++        else page++;
++        BS->Stall (45000000);
++    }
 +
 +    efi_free_pool (txt);
-+    efi_print (L"last log: holding 60 s\r\n");
-+    BS->Stall (60000000);
 +    return EFI_SUCCESS;
 +}
 +
