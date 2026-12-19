@@ -142,3 +142,29 @@ echo '0' > "$WORK/META-INF/com/google/android/updater-script"
 
 echo "Done: $BOOT_IMG"
 echo "Done: $OUT/twrp-zips/kbl-visor-installer-a52sxq.zip"
+
+# --- 5. Plain TWRP installer (isolates the recovery from KBL) ----------
+if [[ -f $OUT/boot-a52sxq-twrp-direct.img ]]; then
+  echo "==> TWRP direct installer zip"
+  WORK=$(mktemp -d)
+  mkdir -p "$WORK/META-INF/com/google/android"
+  cp "$OUT/boot-a52sxq-twrp-direct.img" "$WORK/boot.img"
+  cat > "$WORK/META-INF/com/google/android/update-binary" <<'EOF'
+#!/sbin/sh
+ui_print() { echo "ui_print $1" >&1; echo "ui_print" >&1; }
+ZIPFILE=$3
+ui_print "TWRP direct-boot installer (no KBL) - a52sxq"
+mkdir -p /sdcard/TWRP_tmp
+if [ ! -f /sdcard/TWRP_tmp/boot.img ]; then
+  dd if=/dev/block/by-name/boot of=/sdcard/TWRP_tmp/boot.img bs=1M
+  ui_print "Backed up current boot to /sdcard/TWRP_tmp/boot.img"
+fi
+unzip -p "$ZIPFILE" boot.img | dd of=/dev/block/by-name/boot bs=1M
+ui_print "Flashed plain TWRP boot image to boot. Reboot to test."
+EOF
+  chmod +x "$WORK/META-INF/com/google/android/update-binary"
+  echo '0' > "$WORK/META-INF/com/google/android/updater-script"
+  (cd "$WORK" && zip -qr "$OUT/twrp-zips/twrp-direct-installer-a52sxq.zip" .)
+  rm -rf "$WORK"
+  echo "Done: $OUT/twrp-zips/twrp-direct-installer-a52sxq.zip"
+fi
