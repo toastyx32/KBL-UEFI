@@ -1,5 +1,5 @@
 diff --git a/src/boot/linux_boot.c b/src/boot/linux_boot.c
-index b0d8801..5ad0013 100644
+index b0d8801..53a95a9 100644
 --- a/src/boot/linux_boot.c
 +++ b/src/boot/linux_boot.c
 @@ -1,5 +1,6 @@
@@ -9,7 +9,7 @@ index b0d8801..5ad0013 100644
  
  static int linux_is_pe_image(const UINT8 *data, UINTN size) {
      if (!data || size < 0x40 || data[0] != 'M' || data[1] != 'Z') return 0;
-@@ -202,10 +203,784 @@ static void windows_try_bootnext(boot_entry_t *entry) {
+@@ -202,10 +203,846 @@ static void windows_try_bootnext(boot_entry_t *entry) {
      RT->ResetSystem(EfiResetCold, EFI_SUCCESS, 0, NULL);
  }
  
@@ -783,10 +783,72 @@ index b0d8801..5ad0013 100644
 +    kbl_jump ((UINTN)pa_kernel, (UINTN)pa_dtb, (UINTN)pa_fb);
 +}
 +
++/* What "adb reboot recovery" does: write the Android bootloader message
++ * ("boot-recovery") into the misc partition and reset. ABL then boots the
++ * recovery partition with the hardware fully set up, instead of KBL
++ * handing the recovery kernel over itself. */
++static EFI_STATUS kbl_reboot_to_recovery (EFI_SYSTEM_TABLE *st) {
++    UINTN count = 0;
++    EFI_HANDLE *disks = gpt_disk_enum (&count);
++    EFI_STATUS status = EFI_NOT_FOUND;
++
++    if (!disks) return EFI_NOT_FOUND;
++
++    for (UINTN i = 0; i < count && EFI_ERROR (status); i++) {
++        gpt_dev_t dev;
++        KBL_PART part;
++        if (!gpt_disk_from_bio (&dev, disks[i])) continue;
++        if (!kbl_gpt_find (&dev, L"misc", &part) || !dev.write || !part.sectors) {
++            gpt_disk_close (&dev);
++            continue;
++        }
++
++        UINT32 ss = part.sector_size;
++        UINTN nsec = (2048 + ss - 1) / ss;   /* struct bootloader_message */
++        UINT8 *buf = efi_allocate_pool (nsec * ss);
++        if (!buf) { gpt_disk_close (&dev); break; }
++
++        status = dev.read (&dev, part.lba, nsec, buf);
++        if (!EFI_ERROR (status)) {
++            UINT8 *command  = buf;
++            UINT8 *status_b = buf + 32;
++            UINT8 *recovery = buf + 64;
++            for (UINTN b = 0; b < 32; b++) { command[b] = 0; status_b[b] = 0; }
++            for (UINTN b = 0; b < 768; b++) recovery[b] = 0;
++            const char *cmd = "boot-recovery";
++            for (UINTN b = 0; cmd[b]; b++) command[b] = (UINT8)cmd[b];
++            const char *rec = "recovery\n";
++            for (UINTN b = 0; rec[b]; b++) recovery[b] = (UINT8)rec[b];
++            status = dev.write (&dev, part.lba, nsec, buf);
++            if (!EFI_ERROR (status) && dev.flush) status = dev.flush (&dev);
++        }
++
++        efi_free_pool (buf);
++        gpt_disk_close (&dev);
++    }
++
++    efi_free_pool (disks);
++
++    if (EFI_ERROR (status)) {
++        efi_log (L"recovery: cannot write the misc BCB - not resetting");
++        return status;
++    }
++
++    efi_log (L"recovery: BCB written, resetting");
++    efi_log_close ();
++    st->RuntimeServices->ResetSystem (EfiResetWarm, EFI_SUCCESS, 0, NULL);
++
++    return EFI_SUCCESS;
++}
++
  EFI_STATUS visor_boot(boot_entry_t *entry, EFI_SYSTEM_TABLE *st) {
      EFI_STATUS status;
      UINTN kernel_size = 0;
  
++    if (entry->kbl_abl_recovery) {
++        return kbl_reboot_to_recovery (st);
++    }
++
 +    if (entry->kbl_recovery) {
 +        return kbl_boot_recovery(entry, st);
 +    }

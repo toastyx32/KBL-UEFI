@@ -1,17 +1,18 @@
 diff --git a/src/config/config_entry.c b/src/config/config_entry.c
-index f280130..28695a8 100644
+index f280130..f69c16c 100644
 --- a/src/config/config_entry.c
 +++ b/src/config/config_entry.c
-@@ -83,6 +83,8 @@ EFI_STATUS parse_entry(config_t *config, CHAR16 **lines, UINTN *idx,
+@@ -83,6 +83,9 @@ EFI_STATUS parse_entry(config_t *config, CHAR16 **lines, UINTN *idx,
      CHAR16 *luks_key_path = NULL;
      CHAR16 *luks_cmdline = NULL;
      CHAR16 *luks_preset = NULL;
 +    int kbl_recovery = 0;
 +    int kbl_stub = 0;
++    int kbl_abl_recovery = 0;
  
      int braced = 0;
      for (CHAR16 *h = lines[*idx]; *h; h++)
-@@ -162,6 +164,10 @@ EFI_STATUS parse_entry(config_t *config, CHAR16 **lines, UINTN *idx,
+@@ -162,6 +165,12 @@ EFI_STATUS parse_entry(config_t *config, CHAR16 **lines, UINTN *idx,
              } else if (efi_strcmp(key, L"luks_preset") == 0 ||
                         efi_strcmp(key, L"luks_initramfs") == 0) {
                  set_char16(&luks_preset, efi_strdup(value));
@@ -19,15 +20,18 @@ index f280130..28695a8 100644
 +                kbl_recovery = (*value == '1' || *value == 't' || *value == 'y');
 +            } else if (efi_strcmp(key, L"kbl_stub") == 0) {
 +                kbl_stub = (*value == '1' || *value == 't' || *value == 'y');
++            } else if (efi_strcmp(key, L"kbl_abl_recovery") == 0) {
++                kbl_abl_recovery = (*value == '1' || *value == 't' || *value == 'y');
              }
          }
          (*idx)++;
-@@ -193,6 +199,8 @@ EFI_STATUS parse_entry(config_t *config, CHAR16 **lines, UINTN *idx,
+@@ -193,6 +202,9 @@ EFI_STATUS parse_entry(config_t *config, CHAR16 **lines, UINTN *idx,
          if (e && has_color) { e->color = color; e->has_color = 1; }
          if (e && color_role >= 0) e->color_role = color_role;
          if (e) e->icon_size = entry_icon_size;
 +        if (e) e->kbl_recovery = kbl_recovery;
 +        if (e) e->kbl_stub = kbl_stub;
++        if (e) e->kbl_abl_recovery = kbl_abl_recovery;
          if (e && has_sha256) {
              for (int i = 0; i < 32; i++) e->sha256[i] = sha256_buf[i];
              e->has_sha256 = 1;
