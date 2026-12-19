@@ -1,5 +1,5 @@
 diff --git a/src/boot/linux_boot.c b/src/boot/linux_boot.c
-index b0d8801..12dd163 100644
+index b0d8801..ad01893 100644
 --- a/src/boot/linux_boot.c
 +++ b/src/boot/linux_boot.c
 @@ -1,5 +1,6 @@
@@ -9,7 +9,7 @@ index b0d8801..12dd163 100644
  
  static int linux_is_pe_image(const UINT8 *data, UINTN size) {
      if (!data || size < 0x40 || data[0] != 'M' || data[1] != 'Z') return 0;
-@@ -202,10 +203,1200 @@ static void windows_try_bootnext(boot_entry_t *entry) {
+@@ -202,10 +203,1201 @@ static void windows_try_bootnext(boot_entry_t *entry) {
      RT->ResetSystem(EfiResetCold, EFI_SUCCESS, 0, NULL);
  }
  
@@ -1135,56 +1135,57 @@ index b0d8801..12dd163 100644
 +    }
 +    txt[size] = 0;
 +
-+    /* Start at the last panic/oops marker if there is one: the crash
-+     * header and call trace are what matter, not the trailing dump. */
-+    static const char *marks[] = {
-+        "Kernel panic", "Unable to handle kernel", "Internal error",
-+        "Oops", "BUG: ", "synchronous exception",
++    /* Filter to the lines that matter for a crash: the header, the pc/lr
++     * line, the call trace and its frames. The register/hex dump between
++     * them is noise. Repeat the page so it can be photographed. */
++    static const char *keys[] = {
++        "pc :", "lr :", "sp :", "Call trace", "Internal error",
++        "Unable to handle", "Kernel panic", "Oops", "BUG:", "WARNING:",
++        "CPU:", "Comm:", "pstate", "watchdog", "rcu", "stall", "hung",
++        "panic",
 +    };
-+    UINTN cut = 0;
-+    for (UINTN m = 0; m < sizeof(marks) / sizeof(marks[0]); m++) {
-+        UINTN mlen = 0;
-+        while (marks[m][mlen]) mlen++;
-+        for (UINTN i = 0; i + mlen <= size; i++) {
-+            UINTN k = 0;
-+            while (k < mlen && txt[i + k] == (UINT8)marks[m][k]) k++;
-+            if (k == mlen && i > cut) cut = i;
-+        }
-+    }
-+    if (!cut) {
-+        UINTN lines = 0;
-+        for (UINT32 i = size; i > 0; i--)
-+            if (txt[i - 1] == '\n' && ++lines >= 70) { cut = i; break; }
-+    }
 +
-+    /* Page through the log so each screenful can be photographed. */
-+    UINTN pos = cut, page = 1;
 +    for (;;) {
-+        CHAR16 m[112];
-+        SPrint (m, sizeof(m), L"last log: %d bytes, page %d from %d\r\n",
-+                (int)size, (int)page, (int)pos);
-+        efi_print (m);
-+
-+        CHAR16 line[160];
-+        UINTN n = 0, printed = 0, i = pos;
-+        while (i < size && printed < 60) {
-+            CHAR8 c = (CHAR8)txt[i++];
-+            if (c == '\n' || n >= 158) {
-+                line[n] = 0;
++        efi_print (L"last log: crash lines\r\n");
++        UINTN i = 0, shown = 0, ctx = 0;
++        while (i < size && shown < 55) {
++            UINTN j = i;
++            while (j < size && txt[j] != '\n') j++;
++            UINTN n = j - i;
++            int interesting = ctx > 0;
++            UINTN next_ctx = 0;
++            if (!interesting) {
++                for (UINTN k = 0; k < sizeof(keys) / sizeof(keys[0]); k++) {
++                    UINTN kl = 0;
++                    while (keys[k][kl]) kl++;
++                    for (UINTN q = 0; q + kl <= n && !interesting; q++) {
++                        UINTN r = 0;
++                        while (r < kl && txt[i + q + r] == (UINT8)keys[k][r]) r++;
++                        if (r == kl) {
++                            interesting = 1;
++                            next_ctx = (keys[k][0] == 'C' && keys[k][1] == 'a') ? 14 : 3;
++                        }
++                    }
++                    if (interesting) break;
++                }
++            }
++            if (interesting) {
++                CHAR16 line[160];
++                UINTN m = n < 158 ? n : 158;
++                for (UINTN q = 0; q < m; q++) {
++                    CHAR8 c = (CHAR8)txt[i + q];
++                    line[q] = (c >= 0x20 && c < 0x7f) ? (CHAR16)c : L' ';
++                }
++                line[m] = 0;
 +                efi_print (line);
 +                efi_print (L"\r\n");
-+                n = 0;
-+                printed++;
-+            } else if (c != '\r') {
-+                line[n++] = (CHAR16)c;
++                shown++;
++                ctx = next_ctx ? next_ctx : (ctx ? ctx - 1 : 0);
 +            }
++            i = j + 1;
 +        }
-+        if (n) { line[n] = 0; efi_print (line); efi_print (L"\r\n"); }
-+
-+        pos = i;
-+        if (pos >= size) { pos = cut; page = 1; }
-+        else page++;
-+        BS->Stall (45000000);
++        if (!shown) efi_print (L"(no crash lines found)\r\n");
++        BS->Stall (60000000);
 +    }
 +
 +    efi_free_pool (txt);
