@@ -73,22 +73,33 @@ def merge_dtbo(dtb, dtbo):
         return dtb
 
 
-def add_hypervisor_node(dtb):
-    """Add the /hypervisor subtree ABL provides (Gunyah/Haven VM id).
-
-    Only the VM id node is added: the resource-manager-rpc node carries
-    capability handles that the hypervisor allocates per boot, so stale
-    values from another boot would be worse than absent.
-    """
+def apply_overlay(dtb, overlay):
+    """Compile a dtc overlay source and apply it to dtb (None on failure)."""
     import shutil
     import subprocess
     import tempfile
 
     if not (shutil.which("dtc") and shutil.which("fdtoverlay")):
-        print("warning: dtc/fdtoverlay not found - /hypervisor not added", file=sys.stderr)
-        return dtb
+        print("warning: dtc/fdtoverlay not found - overlay skipped", file=sys.stderr)
+        return None
 
-    overlay = """
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "ov.dts").write_text(overlay)
+        base = t / "base.dtb"
+        base.write_bytes(dtb)
+        if subprocess.run(["dtc", "-I", "dts", "-O", "dtb", "-o", str(t / "ov.dtbo"),
+                           str(t / "ov.dts")], capture_output=True).returncode != 0:
+            print("warning: dtc failed - overlay skipped", file=sys.stderr)
+            return None
+        if subprocess.run(["fdtoverlay", "-i", str(base), "-o", str(t / "out.dtb"),
+                           str(t / "ov.dtbo")], capture_output=True).returncode != 0:
+            print("warning: fdtoverlay failed - overlay skipped", file=sys.stderr)
+            return None
+        return (t / "out.dtb").read_bytes()
+
+
+HYPERVISOR_OVERLAY = """
 /dts-v1/;
 /plugin/;
 / {
@@ -109,20 +120,33 @@ def add_hypervisor_node(dtb):
     };
 };
 """
-    with tempfile.TemporaryDirectory() as tmp:
-        t = Path(tmp)
-        (t / "ov.dts").write_text(overlay)
-        base = t / "base.dtb"
-        base.write_bytes(dtb)
-        if subprocess.run(["dtc", "-I", "dts", "-O", "dtb", "-o", str(t / "ov.dtbo"),
-                           str(t / "ov.dts")], capture_output=True).returncode != 0:
-            print("warning: dtc failed - /hypervisor not added", file=sys.stderr)
-            return dtb
-        if subprocess.run(["fdtoverlay", "-i", str(base), "-o", str(t / "out.dtb"),
-                           str(t / "ov.dtbo")], capture_output=True).returncode != 0:
-            print("warning: fdtoverlay failed - /hypervisor not added", file=sys.stderr)
-            return dtb
-        return (t / "out.dtb").read_bytes()
+
+# The virtual watchdog bites (resets the phone) when nothing pets it, which
+# userspace normally does. Boot-time debugging does not need it.
+HH_WDT_OVERLAY = """
+/dts-v1/;
+/plugin/;
+/ {
+    fragment@kbl_hh_wdt {
+        target-path = "/hypervisor/qcom,hh-watchdog";
+        __overlay__ {
+            status = "disabled";
+        };
+    };
+};
+"""
+
+
+def hypervisor_fixes(dtb):
+    if b"qcom,haven-hypervisor" not in dtb:
+        fixed = apply_overlay(dtb, HYPERVISOR_OVERLAY)
+        if fixed:
+            dtb = fixed
+    if b"qcom,hh-watchdog" in dtb:
+        fixed = apply_overlay(dtb, HH_WDT_OVERLAY)
+        if fixed:
+            dtb = fixed
+    return dtb
 
 
 def set_memory_node(dtb, memory_dtb):
@@ -298,7 +322,7 @@ def main():
         dtb = merge_dtbo(dtb, dtbo)
     if not have_base:
         dtb = set_memory_node(dtb, args.memory_dtb)
-        dtb = add_hypervisor_node(dtb)
+    dtb = hypervisor_fixes(dtb)
     dtb = prepare_dtb(dtb, cmdline)
     if not kernel or not ramdisk:
         sys.exit("recovery image has no kernel/ramdisk")
