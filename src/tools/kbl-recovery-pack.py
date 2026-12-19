@@ -188,9 +188,9 @@ def main():
     ap.add_argument("output", type=Path, help="resource blob to write")
     ap.add_argument("--manifest", type=Path, help="optional text manifest")
     ap.add_argument("--extra-cmdline",
-                    default="earlycon=efifb keep_bootcon loglevel=4 "
+                    default="earlycon=efifb keep_bootcon loglevel=7 "
                             "clk_ignore_unused pd_ignore_unused "
-                            "rcupdate.rcu_cpu_stall_timeout=10",
+                            "androidboot.bootdevice=1d84000.ufshc",
                     help="appended to the recovery cmdline (default: %(default)s)")
     ap.add_argument("--no-merge-dtbo", action="store_true",
                     help="do not merge the first recovery DTBO overlay")
