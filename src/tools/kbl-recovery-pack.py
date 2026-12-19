@@ -189,9 +189,17 @@ def main():
     ap.add_argument("--manifest", type=Path, help="optional text manifest")
     ap.add_argument("--extra-cmdline",
                     default="earlycon=efifb keep_bootcon loglevel=7 initcall_debug "
-                            "initcall_blacklist=ramoops_init "
                             "clk_ignore_unused pd_ignore_unused "
-                            "androidboot.bootdevice=1d84000.ufshc",
+                            "androidboot.bootdevice=1d84000.ufshc "
+                            "androidboot.boot_devices=soc/1d84000.ufshc "
+                            "androidboot.fstab_suffix=default "
+                            "androidboot.baseband=msm "
+                            "androidboot.dtbo_idx=2 androidboot.dtb_idx=0 "
+                            "androidboot.verifiedbootstate=orange "
+                            "androidboot.keymaster=1 "
+                            "msm_drm.dsi_display0=ss_dsi_panel_S6E3FC3_AMS646YD01_LO_FHD: "
+                            "msm_drm.lcd_id=80000A "
+                            "kpti=off rcu_nocbs=0-7 rcupdate.rcu_expedited=1",
                     help="appended to the recovery cmdline (default: %(default)s)")
     ap.add_argument("--no-merge-dtbo", action="store_true",
                     help="do not merge the first recovery DTBO overlay")
