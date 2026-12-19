@@ -187,7 +187,7 @@ def main():
     ap.add_argument("recovery", type=Path, help="TWRP recovery.img (boot v2)")
     ap.add_argument("output", type=Path, help="resource blob to write")
     ap.add_argument("--manifest", type=Path, help="optional text manifest")
-    ap.add_argument("--extra-cmdline", default="console=tty0 ignore_loglevel",
+    ap.add_argument("--extra-cmdline", default="earlycon=efifb keep_bootcon ignore_loglevel",
                     help="appended to the recovery cmdline (default: %(default)s)")
     ap.add_argument("--no-merge-dtbo", action="store_true",
                     help="do not merge the first recovery DTBO overlay")
