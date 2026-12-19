@@ -1,5 +1,5 @@
 diff --git a/src/boot/linux_boot.c b/src/boot/linux_boot.c
-index b0d8801..59eee67 100644
+index b0d8801..ecda2a2 100644
 --- a/src/boot/linux_boot.c
 +++ b/src/boot/linux_boot.c
 @@ -1,5 +1,6 @@
@@ -9,7 +9,7 @@ index b0d8801..59eee67 100644
  
  static int linux_is_pe_image(const UINT8 *data, UINTN size) {
      if (!data || size < 0x40 || data[0] != 'M' || data[1] != 'Z') return 0;
-@@ -202,10 +203,1234 @@ static void windows_try_bootnext(boot_entry_t *entry) {
+@@ -202,10 +203,1237 @@ static void windows_try_bootnext(boot_entry_t *entry) {
      RT->ResetSystem(EfiResetCold, EFI_SUCCESS, 0, NULL);
  }
  
@@ -916,6 +916,9 @@ index b0d8801..59eee67 100644
 +     * to map the framebuffer and WARN (stalling the boot). Exclude it from
 +     * /memory; if that is not possible, skip the earlycon's one-time remap
 +     * instead (correct WC mapping, but slow per-character remaps). */
++    /* CONFIG_PANIC_ON_OOPS is built in: keep an oops on screen. */
++    *(volatile UINT32 *)(UINTN)(l.kernel_entry + (UINTN)(0x127ca3a8ULL - 0x10080000ULL)) = 0;
++
 +    int fb_excluded = 0;
 +    if (gop && gop->Mode && gop->Mode->Info && pa_fb)
 +        fb_excluded = kbl_fdt_exclude_memory ((UINT8 *)(UINTN)l.dtb_base, pa_fb,
